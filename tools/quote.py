@@ -1,11 +1,12 @@
 """Chart a listed security's recent prices from Yahoo Finance as candles, and print the chart's path.
 
 Each bar is a red or green candle (open, high, low, close); closed hours, weekends and holidays
-take no space, and a light grey line marks each session boundary. Times are Sydney time, named
-in the footer of an intraday chart.
+take no space, and a light grey line marks each session boundary. Dates and times
+are the exchange's local ones, named in the footer.
 
 Usage: uv run tools/quote.py [ticker] [market] [period] [interval] [--raw] [--ma[=N,N...]] [--macd]
-  ticker    Yahoo symbol, default NVDA; one already carrying a suffix (BHP.AX, AUDUSD=X) is used as is
+  ticker    Yahoo symbol, default NVDA; one already carrying a suffix (BHP.AX, AUDUSD=X), or an
+            index (^AXJO), is used as is
   market    US, ASX, LSE, TSX, HK or TYO, default US; sets the exchange suffix
   period    a number and a unit (d, w, mo, y), default 2y
   interval  Yahoo bar size (1m, 2m, 5m, 15m, 30m, 1h, 1d, 1wk), default 1d; Yahoo keeps 1m for
@@ -52,7 +53,6 @@ LINE_WIDTH = 1.0  # points: indicator lines kept thin over the candles (rather t
 UP_COLOR, DOWN_COLOR = "#2ca02c", "#d62728"  # the candles' green and red, for the MACD histogram
 BASIS = {True: "Adjusted for dividends.", False: "Not adjusted for dividends."}  # by adjusted
 INDEX_TYPE, INDEX_UNIT = "INDEX", "Index points"  # Yahoo quoteType of an index, and its y-axis unit
-DISPLAY_TIMEZONE = "Australia/Sydney"
 MARKET_SUFFIX = {"US": "", "ASX": ".AX", "LSE": ".L", "TSX": ".TO", "HK": ".HK", "TYO": ".T"}
 PERIOD_OFFSETS = {
     "d": lambda n: pd.DateOffset(days=n),
@@ -103,7 +103,7 @@ if interval not in PERIOD_FREQ:
 match = PERIOD_PATTERN.fullmatch(period)
 if match is None:
     sys.exit(f"Period {period} is not a number and a unit (d, w, mo, y), e.g. 6w")
-symbol = ticker if "." in ticker or "=" in ticker else ticker + MARKET_SUFFIX[market]
+symbol = ticker if "." in ticker or "=" in ticker or ticker.startswith("^") else ticker + MARKET_SUFFIX[market]
 if ma_option is None:
     windows: tuple[int, ...] = ()
 elif "=" in ma_option:
@@ -154,11 +154,21 @@ currency = info.get("currency")
 unit = INDEX_UNIT if info.get("quoteType") == INDEX_TYPE else currency  # an index is in points, not money
 level = "index" if info.get("quoteType") == INDEX_TYPE else "price"  # what the MACD is a percentage of
 times = ohlc.index
-if not isinstance(times, pd.DatetimeIndex) or times.tz is None:
-    sys.exit(f"Yahoo Finance {symbol}: expected timezone-aware dated closes")
-times = times.tz_convert(DISPLAY_TIMEZONE)
-zone = times[-1].tzname()  # AEDT or AEST, as at the last bar
-local_all = times.tz_localize(None)  # Sydney time
+if not isinstance(times, pd.DatetimeIndex):
+    sys.exit(f"Yahoo Finance {symbol}: expected dated closes")
+exchange_zone = info.get("exchangeTimezoneName")  # e.g. America/New_York, Australia/Sydney
+if not isinstance(exchange_zone, str):
+    sys.exit(f"Yahoo Finance {symbol}: no exchange time zone")
+city = exchange_zone.split("/")[-1].replace("_", " ")
+if interval in INTRADAY:  # intraday bars are UTC times; daily and weekly bars are naive trading dates
+    if times.tz is None:
+        sys.exit(f"Yahoo Finance {symbol}: expected timezone-aware intraday closes")
+    times = times.tz_convert(exchange_zone)
+    zone = f"{city} time ({times[-1].tzname()})"  # e.g. EST or EDT, as at the last bar
+    local_all = times.tz_localize(None)  # exchange time
+else:
+    zone = f"{city} trading dates"
+    local_all = times
 in_chart = local_all >= start.normalize()  # the warm-up history is not charted
 local = local_all[in_chart]
 close = ohlc["Close"][in_chart]
@@ -176,7 +186,7 @@ paid = bool(((dividends.index > local[0]) & (dividends.index <= local[-1])).any(
 basis = f"{BASIS[adjusted]} " if paid else ""  # without a dividend, adjusted and raw are the same
 first, last = float(close.iloc[0]), float(close.iloc[-1])
 change = f"Change over {period}: {last / first - 1:+.1%}."
-clock = f"Sydney time ({zone}). " if interval in INTRADAY else ""  # daily bars carry no clock time
+clock = f"{zone}. "
 lfooter = f"{INTERVAL_WORDS.get(interval, interval + ' bars')}. {clock}{basis}{change}"
 # --- indicators from the full history, then the charted rows; the moving averages are
 # recalibrated with the prices they overlay, the MACD (already a percentage) is not
