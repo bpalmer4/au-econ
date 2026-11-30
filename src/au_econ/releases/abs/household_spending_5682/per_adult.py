@@ -163,7 +163,7 @@ def cross_check(spending: HouseholdSpending) -> None:
             "Household consumption (National Accounts), chain volume": _hfce_per_adult(),
         }
     )
-    growth = ra.percent_change(levels, QUARTERS_PER_YEAR).dropna()
+    growth = ra.percent_change(levels, QUARTERS_PER_YEAR).dropna(how="all")
     multi_start(
         growth,
         function=line_plot_finalise,

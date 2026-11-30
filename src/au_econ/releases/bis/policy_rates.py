@@ -72,6 +72,7 @@ ADJUSTMENT_EXPIRY_DAYS = 42  # six weeks: the longest BIS reporting lag seen
 ADJUSTMENTS = {
     "Australia": (4.85, pd.Period("2026-11-04", freq="D")),  # RBA decision 3 Nov 2026
     "Canada": (2.50, pd.Period("2026-10-29", freq="D")),  # Bank of Canada decision 28 Oct 2026
+    "United Kingdom": (4.00, pd.Period("2026-11-05", freq="D")),  # Bank of England decision 5 Nov 2026
 }
 
 COMPARABLE = ["Australia", "Canada", "Euro Area", "New Zealand", "United Kingdom", "United States"]
