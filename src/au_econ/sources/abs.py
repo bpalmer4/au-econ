@@ -8,7 +8,9 @@ and downloaded through http_cache.
 import io
 import re
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import cache
+from html import unescape
 from typing import TYPE_CHECKING, Unpack
 from urllib.parse import unquote, urljoin
 
@@ -31,6 +33,7 @@ RECENT = "2020-12-01"  # default start for recent-period charts
 ABS_SITE = "https://www.abs.gov.au"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 TIMEOUT = 30  # seconds
+WORKBOOK_LINK = re.compile(r'href="([^"]*\.xlsx?(?:&[^"]*)?)"', re.IGNORECASE)  # archive links run on past ".xls&"
 
 # CPI expenditure hierarchy: the SDMX INDEX codelist of the CPI data structure
 CPI_STRUCTURE, CPI_DIMENSION = "CPI", "INDEX"
@@ -90,6 +93,20 @@ def latest_data_cube_url(release_page: str, cube: str) -> str:
 def get_data_cube(url: str) -> bytes:
     """Return an ABS data cube workbook (not a time-series table, so not readabs), cached on disk."""
     return get_file(url, prefix="abs")
+
+
+def release_workbook(page: str, *, frozen: bool) -> bytes:
+    """Return the one Excel workbook linked from an ABS release page, current site or AUSSTATS archive.
+
+    frozen: a past release, whose page and workbook never change, so both are cached for good.
+    Otherwise the page is read every run and the workbook kept until the ABS reports a newer one.
+    """
+    html = get_recent(page, None, "abs", None if frozen else timedelta(0), headers=HEADERS)
+    links = sorted({unescape(link) for link in WORKBOOK_LINK.findall(html.decode("utf-8", errors="replace"))})
+    if len(links) != 1:
+        raise ValueError(f"ABS: expected one workbook link at {page}, found {links}")
+    url = urljoin(ABS_SITE, links[0])
+    return get_recent(url, None, "abs", None, headers=HEADERS) if frozen else get_data_cube(url)
 
 
 def landing_page_workbook(page: str, matches: Callable[[str], bool]) -> bytes:

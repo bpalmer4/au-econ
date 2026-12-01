@@ -7,7 +7,7 @@ import mgplot as mg
 import readabs as ra
 from readabs import metacol as mc
 
-from au_econ.charting.footers import SERIES_TYPE_NOTES
+from au_econ.charting.footers import SERIES_TYPE_NOTES, data_to
 from au_econ.charting.windows import monthly_plot_times, quarterly_plot_times
 from au_econ.releases.abs.household_spending_5682.common import MONTH, QUARTERLY_TABLE, SA, category
 
@@ -31,13 +31,14 @@ def monthly_headline(spending: HouseholdSpending) -> None:
     for did in HEADLINE_DIDS:
         selector = {MONTH: mc.freq, SA: mc.stype, did: mc.did}
         table, series_id, _units = ra.find_abs_id(release.meta, selector)
+        series = release.data[table][series_id]
         mg.multi_start(
             function=mg.series_growth_plot_finalise,
-            data=release.data[table][series_id],
+            data=series,
             starts=monthly_plot_times,
             y0=True,
             title=f"Household spending: {category(did)}",
-            lfooter=f"Australia. {SERIES_TYPE_NOTES[SA]} Current prices. ",
+            lfooter=f"Australia. {SERIES_TYPE_NOTES[SA]} Current prices. {data_to(series)}",
             rfooter=release.source,
             pre_tag="monthly",
         )
@@ -57,7 +58,7 @@ def quarterly_cvm(spending: HouseholdSpending) -> None:
             starts=quarterly_plot_times,
             y0=True,
             title=f"Real household spending: {category(str(row[mc.did]))}",
-            lfooter=f"Australia. {SERIES_TYPE_NOTES[SA]} Chain volume measures. ",
+            lfooter=f"Australia. {SERIES_TYPE_NOTES[SA]} Chain volume measures. {data_to(data[series_id])}",
             rfooter=spending.release.source,
             pre_tag="quarterly",
         )

@@ -9,10 +9,11 @@ import-intensive leg. The survey leads the national accounts by a quarter.
 # --- dependencies
 import pandas as pd
 import readabs as ra
-from mgplot import line_plot_finalise, multi_start, series_growth_plot_finalise
+from mgplot import bar_plot_finalise, line_plot_finalise, multi_start, series_growth_plot_finalise
 from readabs import metacol as mc
 
 from au_econ.charting.windows import quarterly_plot_times
+from au_econ.series.gdp import get_gdp
 from au_econ.sources.abs import AbsRelease, fetch_release
 
 # --- module contract
@@ -53,6 +54,8 @@ INDUSTRIES = (
 )
 DATA_CENTRE_INDUSTRY = "Information Media and Telecommunications"
 DATA_CENTRE_LFOOTER = "Australia. Seasonally adjusted. Chain volume measures. Data-centre proxy. "
+PERCENT = 100
+WITH_GDP_SOURCE = "ABS: 5206.0, 5625.0"  # charts that use the National Accounts
 
 
 # --- data
@@ -167,6 +170,36 @@ def datacentre_imt_equipment_vs_buildings(release: AbsRelease) -> None:
     )
 
 
+def capex_contribution(release: AbsRelease) -> None:
+    """Chart the estimated capex contribution to quarterly GDP growth (percentage points).
+
+    contribution = (capex - last quarter's) / last quarter's real GDP * 100, on the same basis
+    as the net exports estimate, and computable before the National Accounts. The survey
+    covers only part of new business investment (no agriculture, software or other
+    intellectual property), so this is the surveyed part's contribution.
+    """
+    capex, units = _raw(release, ALL_ASSETS, ALL_INDUSTRIES, CVM)
+    gdp_all, gdp_units = get_gdp("CVM", "SA")
+    if gdp_units != units:
+        raise ValueError(f"Capex in {units!r} but GDP in {gdp_units!r}")
+    gdp_lag = gdp_all.dropna()
+    gdp_lag.index = gdp_lag.index + 1  # by index, so the leading quarter divides by the last published GDP
+    contribution = ((capex - capex.shift(1)) / gdp_lag * PERCENT).dropna()
+    contribution.name = "Capex contribution"
+    multi_start(
+        contribution,
+        function=bar_plot_finalise,
+        starts=quarterly_plot_times,
+        title="Estimated CapEx Contribution to GDP Growth",
+        ylabel="Percentage points (quarterly)",
+        annotate=True,
+        rounding=1,
+        y0=True,
+        rfooter=WITH_GDP_SOURCE,
+        lfooter=f"Australia. {SA.capitalize()}. Capex change / lagged GDP, CVM. ",
+    )
+
+
 # --- table of contents, in run order
 CHARTS = (
     (headline, ()),
@@ -174,4 +207,5 @@ CHARTS = (
     (by_industry, ()),
     (datacentre_imt_equipment, ()),
     (datacentre_imt_equipment_vs_buildings, ()),
+    (capex_contribution, ()),
 )

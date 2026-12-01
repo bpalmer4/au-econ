@@ -185,7 +185,10 @@ dividends = yahoo.get_dividends(symbol)
 paid = bool(((dividends.index > local[0]) & (dividends.index <= local[-1])).any())  # inside the chart
 basis = f"{BASIS[adjusted]} " if paid else ""  # without a dividend, adjusted and raw are the same
 first, last = float(close.iloc[0]), float(close.iloc[-1])
-change = f"Change over {period}: {last / first - 1:+.1%}."
+first_trade = info.get("firstTradeDateMilliseconds")  # Unix ms; absent for some indices and FX pairs
+listed_in_chart = isinstance(first_trade, int) and pd.Timestamp(first_trade, unit="ms") > start
+span = f"since {local[0]:%d %b %Y}" if listed_in_chart else f"over {period}"  # a listing inside the chart
+change = f"Change {span}: {last / first - 1:+.1%}."
 clock = f"{zone}. "
 lfooter = f"{INTERVAL_WORDS.get(interval, interval + ' bars')}. {clock}{basis}{change}"
 # --- indicators from the full history, then the charted rows; the moving averages are

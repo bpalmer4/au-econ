@@ -14,7 +14,7 @@ import readabs as ra
 from mgplot import bar_plot_finalise, line_plot_finalise, multi_start, series_growth_plot_finalise
 from readabs import metacol as mc
 
-from au_econ.charting.footers import SERIES_TYPE_NOTES
+from au_econ.charting.footers import SERIES_TYPE_NOTES, data_to
 from au_econ.charting.windows import monthly_plot_times, quarterly_plot_times
 from au_econ.releases.abs.household_spending_5682.common import MONTH, SA
 from au_econ.series.gdp import get_table
@@ -55,7 +55,8 @@ CROSS_CHECK_SOURCE = "ABS: 3101.0, 5206.0, 5682.0, 6202.0, 6401.0, 6484.0"
 BENCHMARK_SOURCE = "ABS: 5206.0, 5682.0"
 ADULTS = "Per adult aged 21+ (smoothed). "
 SA_LFOOTER = f"Australia. {SERIES_TYPE_NOTES[SA]} "
-MONTHLY_LFOOTER = f"{SA_LFOOTER}Deflated by monthly headline CPI (SA). {ADULTS}"
+MONTHLY_LFOOTER = f"{SA_LFOOTER}{ADULTS}"
+MONTHLY_RHEADER = "Deflated by monthly headline CPI (SA)."
 QUARTERLY_LFOOTER = f"{SA_LFOOTER}Chain volume measures. {ADULTS}"
 
 
@@ -104,8 +105,9 @@ def monthly_per_adult(spending: HouseholdSpending) -> None:
     series = _real_spending_per_adult(spending)
     prices = _deflator().index[-1].strftime("%B %Y")
     common: dict[str, Any] = {
-        "lfooter": MONTHLY_LFOOTER,
+        "lfooter": f"{MONTHLY_LFOOTER}{data_to(series)}",
         "rfooter": MONTHLY_SOURCE,
+        "rheader": MONTHLY_RHEADER,
     }
     multi_start(
         series,
@@ -132,7 +134,7 @@ def quarterly_per_adult(_spending: HouseholdSpending) -> None:
     series = _hfce_per_adult()
     common: dict[str, Any] = {
         "starts": quarterly_plot_times,
-        "lfooter": QUARTERLY_LFOOTER,
+        "lfooter": f"{QUARTERLY_LFOOTER}{data_to(series)}",
         "rfooter": QUARTERLY_SOURCE,
     }
     multi_start(
@@ -173,7 +175,7 @@ def cross_check(spending: HouseholdSpending) -> None:
         y0=True,
         annotate=True,
         legend=True,
-        lfooter=f"{SA_LFOOTER}{ADULTS}",
+        lfooter=f"{SA_LFOOTER}{ADULTS}{data_to(growth)}",
         rfooter=CROSS_CHECK_SOURCE,
     )
 
@@ -211,8 +213,9 @@ def benchmark_gap(spending: HouseholdSpending) -> None:
     totals = totals[quarters.groupby(financial_year).size() == QUARTERS_PER_YEAR]
     if totals.empty:
         raise ValueError("No complete financial years for the benchmark check")
+    gap = (totals["spending"] / totals["hfce"] - 1) * PERCENT
     bar_plot_finalise(
-        (totals["spending"] / totals["hfce"] - 1) * PERCENT,
+        gap,
         title="Household Spending Indicator vs HFCE: benchmark gap",
         xlabel="Financial year ending June",
         ylabel="Per cent",
@@ -220,9 +223,10 @@ def benchmark_gap(spending: HouseholdSpending) -> None:
         rounding=2,
         y0=True,
         lfooter=(
-            f"Australia. {SERIES_TYPE_NOTES[ORIGINAL]} Current prices. Eight matched spending categories. "
-            "HFCE = Household Final Consumption Expenditure. "
+            f"Australia. {SERIES_TYPE_NOTES[ORIGINAL]} Current prices. "
+            f"HFCE = Household Final Consumption Expenditure. {data_to(gap)}"
         ),
+        rheader="Eight matched spending categories.",
         rfooter=BENCHMARK_SOURCE,
     )
 

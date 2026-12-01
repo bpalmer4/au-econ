@@ -308,7 +308,10 @@ not define `fetch` (the runner would take it for a module).
 
 An ABS release that is not in the time-series directory (Excel-only, e.g. 5512.0 or
 5506.0) is read from its landing page: see `sources.abs.landing_page_workbook` and
-`sources/abs_workbook.py`, and the 5512 and 5506 modules.
+`sources/abs_workbook.py`, and the 5512 and 5506 modules. When each release holds only
+its latest few periods (quarterly GFS, 5519.0), a long series is stitched from every past
+release, each period taken from the latest release that has it: see
+`sources.abs.release_workbook`, which caches past releases for good, and the 5519 module.
 
 ### A series wanted by more than one module
 
