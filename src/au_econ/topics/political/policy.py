@@ -1,7 +1,10 @@
 """Fiscal and monetary policy by Commonwealth government: taxation, the budget balance and the cash rate.
 
 Commonwealth tax and net saving come from the national general government income account
-(5206.0), each as a four-quarter rolling sum over nominal GDP. The cash rate is the RBA
+(5206.0), each as a four-quarter rolling sum over nominal GDP. Net lending adds back
+depreciation and takes off the Commonwealth's own capital spending (national general
+government gross fixed capital formation); capital grants to the states are not separately
+published in 5206.0 and are left out. The cash rate is the RBA
 interbank overnight rate, the only continuous measure of the policy stance back to 1976.
 """
 
@@ -36,10 +39,17 @@ TAX_DIDS = (
     "Secondary income receivable - Total current taxes on income, wealth, etc. ;",
 )
 NET_SAVING_DID = "Net saving ;"
+DEPRECIATION_DID = "Consumption of fixed capital ;"
+EXPENDITURE_TABLE = "5206003_Expenditure_Current_Price"
+INVESTMENT_DID = "General government - National ;  Gross fixed capital formation ;"
 
 TAX_SOURCE = "ABS: 5206.0"
 TAX_LFOOTER = (
     LFOOTER + "Original series. Commonwealth taxes as a per cent of nominal GDP. Four-quarter rolling sums. "
+)
+IMPLIED_TAX_LFOOTER = (
+    LFOOTER + "Original series. Commonwealth taxes plus net borrowing (less net lending), as a per cent "
+    "of nominal GDP. Four-quarter rolling sums. "
 )
 FIRST_TAX_GOVERNMENT = "Whitlam"  # the national general government account starts 1972Q3
 
@@ -55,10 +65,10 @@ ROUNDING = 1
 
 
 # --- data
-def _nat_govt_component(did: str) -> Series:
-    """Fetch one Original series from the national general government income account."""
-    data, meta = get_table(NAT_GOVT_TABLE)
-    return ra.select_one(data, meta, {NAT_GOVT_TABLE: mc.table, did: mc.did, ORIGINAL: mc.stype}).dropna()
+def _nat_govt_component(did: str, table: str = NAT_GOVT_TABLE) -> Series:
+    """Fetch one Original series, from the national general government income account by default."""
+    data, meta = get_table(table)
+    return ra.select_one(data, meta, {table: mc.table, did: mc.did, ORIGINAL: mc.stype}).dropna()
 
 
 def _ratio_to_gdp(numerator: Series) -> Series:
@@ -88,6 +98,21 @@ def _commonwealth_balance() -> Series:
     if balance.empty:
         raise ValueError("No overlap between Commonwealth net saving and nominal GDP")
     return balance.rename("Commonwealth balance")
+
+
+@cache
+def _commonwealth_net_lending() -> Series:
+    """Fetch Commonwealth net lending as a per cent of nominal GDP, lending positive (cached; not for mutation).
+
+    Net saving plus depreciation less the Commonwealth's gross fixed capital formation.
+    """
+    saving = _nat_govt_component(NET_SAVING_DID)
+    depreciation = _nat_govt_component(DEPRECIATION_DID)
+    investment = _nat_govt_component(INVESTMENT_DID, table=EXPENDITURE_TABLE)
+    lending = _ratio_to_gdp((saving + depreciation - investment).dropna())
+    if lending.empty:
+        raise ValueError("No overlap between Commonwealth net lending and nominal GDP")
+    return lending.rename("Commonwealth net lending")
 
 
 def _period_freq(frame: DataFrame) -> str:
@@ -155,6 +180,29 @@ def tax_change(govts: DataFrame) -> None:
         y0=True,
         rfooter=TAX_SOURCE,
         lfooter=TAX_LFOOTER,
+    )
+
+
+def tax_plus_borrowing(govts: DataFrame) -> None:
+    """Chart Commonwealth tax plus net borrowing as a per cent of GDP, coloured by party.
+
+    The tax ratio less the net lending ratio: the tax take that spending implies once today's
+    borrowing is counted as deferred tax.
+    """
+    govts = governments_since(govts, FIRST_TAX_GOVERNMENT)
+    implied = (_commonwealth_tax() - _commonwealth_net_lending()).dropna()
+    segments = segment_by_government(implied, govts)
+    mg.line_plot_finalise(
+        segments,
+        title="Commonwealth Tax plus Borrowing by Government",
+        ylabel="Per cent of nominal GDP",
+        color=mg.colorise_list(govts["party"]),
+        style="-",
+        annotate=False,
+        legend=False,
+        axvline=epoch_vlines(govts, _period_freq(segments), loc="top right"),
+        rfooter=TAX_SOURCE,
+        lfooter=IMPLIED_TAX_LFOOTER,
     )
 
 
@@ -267,6 +315,7 @@ CHARTS = (
     (tax_ratio, ()),
     (tax_index, ()),
     (tax_change, ()),
+    (tax_plus_borrowing, ()),
     (balance, ()),
     (balance_average, ()),
     (balance_change, ()),

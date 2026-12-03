@@ -16,6 +16,7 @@ from mgplot import finalise_plot, line_plot
 from readabs import metacol as mc
 
 from au_econ.series.gdp import get_table
+from au_econ.series.labour import get_labour_force_counts
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -26,23 +27,18 @@ TOPICS = ("economy",)
 TITLE = "Recessions"
 
 # --- constants
-CAT_MDB, CAT_GDP = "1364.0.15.003", "5206.0"
-MDB_TABLE = "1364015003"
+CAT_MDB, CAT_LFS, CAT_GDP = "1364.0.15.003", "6202.0", "5206.0"  # MDB: the frozen pre-1978 counts
 AGGREGATES = "5206001_Key_Aggregates"
 SA, ORIG = "Seasonally Adjusted", "Original"
-MILL, DOLLARS, THOU = "$ Millions", "$", "000"
-MDB_WANTED = {  # all seasonally adjusted; GDP also chain volume measures
-    "Labour force": {MDB_TABLE: mc.table, "Total labour force ;": mc.did, SA: mc.stype, THOU: mc.unit},
-    "Unemployed": {MDB_TABLE: mc.table, "Total unemployed ;": mc.did, SA: mc.stype, THOU: mc.unit},
-    "GDP (SA/CVM/MDB)": {
-        MDB_TABLE: mc.table,
-        "Gross domestic product (Chain volume measures) ;": mc.did,
+MILL, DOLLARS = "$ Millions", "$"
+GDP_WANTED = {  # all chain volume measures; the Original pair derives the population back to 1959
+    "GDP (SA/CVM/KA)": {
+        AGGREGATES: mc.table,
+        "Gross domestic product: Chain volume measures ;": mc.did,
         SA: mc.stype,
         MILL: mc.unit,
     },
-}
-GDP_WANTED = {  # Original, to derive the population back to 1959 (GDP per capita SA/CVM starts 1973)
-    "GDP per capita (O/CVM/KA)": {
+    "GDP per capita (O/CVM/KA)": {  # GDP per capita SA/CVM starts 1973
         AGGREGATES: mc.table,
         "GDP per capita: Chain volume measures ;": mc.did,
         ORIG: mc.stype,
@@ -102,11 +98,11 @@ def _two_negative_quarters(series: pd.Series) -> pd.Series:
 
 
 def fetch() -> RecessionData:
-    """Fetch the Modellers' Database and Key Aggregates series, and derive the indicators."""
-    mdb_data, mdb_meta = ra.read_abs_cat(CAT_MDB, single_excel_only=MDB_TABLE, verbose=False)
+    """Fetch the labour force counts and Key Aggregates series, and derive the indicators."""
+    counts, _units, _stype = get_labour_force_counts()  # seasonally adjusted, '000
     gdp_data, gdp_meta = get_table(AGGREGATES)
     data = pd.DataFrame(
-        {title: _select(mdb_data, mdb_meta, selector) for title, selector in MDB_WANTED.items()}
+        {"Labour force": counts["labour_force"], "Unemployed": counts["unemployed"]}
         | {title: _select(gdp_data, gdp_meta, selector) for title, selector in GDP_WANTED.items()}
     )
     if data.empty:
@@ -116,7 +112,7 @@ def fetch() -> RecessionData:
     data["population"] = data["GDP (O/CVM/KA)"] / data["GDP per capita (O/CVM/KA)"]
     sources["population"] = {CAT_GDP}
     data["Employed"] = data["Labour force"] - data["Unemployed"]
-    sources["Employed"] = {CAT_MDB}
+    sources["Employed"] = {CAT_MDB, CAT_LFS}
     data["Employment Growth Q/Q"] = ra.percent_change(data["Employed"], 1)
     sources["Employment Growth Q/Q"] = sources["Employed"]
     data["Employment Growth Y/Y"] = ra.percent_change(data["Employed"], QUARTERS_PER_YEAR)
@@ -124,14 +120,14 @@ def fetch() -> RecessionData:
     data["Employment Technical Recession"] = _two_negative_quarters(data["Employment Growth Q/Q"])
     data["Negative Annual Employment Growth"] = data["Employment Growth Y/Y"] < 0
     data["Unemployment Rate"] = data["Unemployed"] / data["Labour force"] * PERCENT
-    sources["Unemployment Rate"] = {CAT_MDB}
-    data["GDP Growth Q/Q"] = ra.percent_change(data["GDP (SA/CVM/MDB)"], 1)
-    sources["GDP Growth Q/Q"] = {CAT_MDB}
-    data["GDP Growth Y/Y"] = ra.percent_change(data["GDP (SA/CVM/MDB)"], QUARTERS_PER_YEAR)
-    sources["GDP Growth Y/Y"] = {CAT_MDB}
+    sources["Unemployment Rate"] = sources["Employed"]
+    data["GDP Growth Q/Q"] = ra.percent_change(data["GDP (SA/CVM/KA)"], 1)
+    sources["GDP Growth Q/Q"] = {CAT_GDP}
+    data["GDP Growth Y/Y"] = ra.percent_change(data["GDP (SA/CVM/KA)"], QUARTERS_PER_YEAR)
+    sources["GDP Growth Y/Y"] = {CAT_GDP}
     data["Negative Annual GDP Growth"] = data["GDP Growth Y/Y"] < 0
     data["GDP Technical Recession"] = _two_negative_quarters(data["GDP Growth Q/Q"])
-    data["GDP Per Capita"] = data["GDP (SA/CVM/MDB)"] / data["population"]
+    data["GDP Per Capita"] = data["GDP (SA/CVM/KA)"] / data["population"]
     data["GDP per Capita Growth"] = ra.percent_change(data["GDP Per Capita"], 1)
     sources["GDP per Capita Growth"] = sources["population"] | sources["GDP Growth Q/Q"]
     data["GDP per Capita Technical Recession"] = _two_negative_quarters(data["GDP per Capita Growth"])

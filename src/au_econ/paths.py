@@ -9,5 +9,6 @@ CHECK_DIR = PROJECT_ROOT / "scratch" / "check"  # run.py --check draws here, nev
 LOGS_DIR = PROJECT_ROOT / "LOGS"
 KEYS_DIR = PROJECT_ROOT / "KEYS"  # fred.api, EIA-API-KEY.txt, webstat.api (gitignored)
 CACHE_DIR = PROJECT_ROOT / "CACHE"  # http_cache downloads (gitignored)
+DATA_DIR = PROJECT_ROOT / "data"  # frozen copies of discontinued data (committed)
 READABS_CACHE = PROJECT_ROOT / ".readabs_cache"
 SDMXABS_CACHE = PROJECT_ROOT / ".sdmxabs_cache"

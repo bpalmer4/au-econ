@@ -1,9 +1,9 @@
 """National Accounts productivity: labour productivity, a Solow residual, growth accounting and capital deepening.
 
-The capital stock is built from GFCF by the perpetual inventory method, so these charts do not
-wait on the Modellers' Database. A single 2.5 per cent depreciation rate understates the faster
-depreciation of the IT, software and IP assets investment has shifted toward, which overstates
-recent capital and so makes the recent fall in MFP look worse than it probably is.
+Capital is the corporations' net capital stock (series.capital): the ABS annual stock (5204.0),
+interpolated quarterly with corporate investment, its depreciation derived year by year rather
+than assumed, since the rate has more than doubled since the 1960s as investment shifted toward
+short-lived assets.
 """
 
 # --- dependencies
@@ -20,7 +20,6 @@ from au_econ.charting.windows import quarterly_plot_times
 from au_econ.releases.abs.national_accounts_5206.common import (
     AUSTRALIA,
     CVM_NOTE,
-    EXPENDITURE_VOLUME,
     INCOME_FROM_GDP,
     KEY_AGGS,
     QUARTERS_PER_YEAR,
@@ -28,6 +27,7 @@ from au_econ.releases.abs.national_accounts_5206.common import (
     SEASONALLY_ADJUSTED,
     data_to,
 )
+from au_econ.series.capital import get_capital_stock
 
 if TYPE_CHECKING:
     from au_econ.sources.abs import AbsRelease
@@ -39,12 +39,10 @@ PERCENT = 100
 GROWTH_FROM = quarterly_plot_times[1]
 HENDERSON_TERMS = 13
 HP_LAMBDA = 1600  # quarterly data
-ANNUAL_DEPRECIATION = 0.025
-OPENING_STOCK_MULTIPLE = 40  # the opening capital stock, in quarters of the first GFCF
+CAPITAL_SOURCE = "ABS: 5204.0, 5206.0"
 GDP_CVM_DID = "Gross domestic product: Chain volume measures ;"
 HOURS_DID = "Hours worked: Index ;"
 GDP_PER_HOUR_DID = "GDP per hour worked: Index ;"
-GFCF_DID = "All sectors ;  Gross fixed capital formation ;"
 COE_DID = "Compensation of employees ;"
 PRODUCTIVITY_DIDS = {
     "GDP per hour worked": GDP_PER_HOUR_DID,
@@ -61,17 +59,6 @@ def _sa(release: AbsRelease, table: str, did: str, *, exact: bool = False, dolla
     selector = {table: mc.table, SA: mc.stype, did: mc.did} | ({"$": mc.unit} if dollars else {})
     _table, series_id, _units = ra.find_abs_id(release.meta, selector, exact_match=exact, verbose=False)
     return release.data[table][series_id].dropna()
-
-
-def _pim_capital(release: AbsRelease) -> pd.Series:
-    """Build a capital stock from all-sector GFCF by the perpetual inventory method."""
-    gfcf = _sa(release, EXPENDITURE_VOLUME, GFCF_DID)
-    depreciation = ANNUAL_DEPRECIATION / QUARTERS_PER_YEAR
-    capital = pd.Series(index=gfcf.index, dtype=float)
-    capital.iloc[0] = gfcf.iloc[0] * OPENING_STOCK_MULTIPLE
-    for i in range(1, len(gfcf)):
-        capital.iloc[i] = (1 - depreciation) * capital.iloc[i - 1] + gfcf.iloc[i]
-    return capital
 
 
 def _gdp_and_hours(release: AbsRelease) -> tuple[pd.Series, pd.Series]:
@@ -147,16 +134,16 @@ def mfp(release: AbsRelease) -> None:
     coe = _sa(release, INCOME_FROM_GDP, COE_DID, exact=True)
     tfi = _sa(release, INCOME_FROM_GDP, "Total factor income ;", exact=True)
     alpha = (coe / tfi).dropna().mean()  # the long-run labour share
-    capital = _pim_capital(release)
+    capital, _units, _stype = get_capital_stock()
 
     l_norm, k_norm, y_norm = hours / hours.iloc[0], capital / capital.iloc[0], gdp / gdp.iloc[0]
     level = (y_norm / (l_norm**alpha * k_norm ** (1 - alpha)) * PERCENT).dropna()
     growth = ra.percent_change(level, QUARTERS_PER_YEAR).dropna()
     growth_hp, growth_hma = _hp_trend(growth), hma(growth, HENDERSON_TERMS)
 
-    lfooter = f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}Solow residual. Capital stock via PIM (2.5% p.a. depreciation). "
+    lfooter = f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}Solow residual. Capital: corporations' net capital stock. "
     common: dict[str, Any] = {
-        "rfooter": f"{release.source}",
+        "rfooter": CAPITAL_SOURCE,
         "lfooter": f"{lfooter}{data_to(level)}",
         "pre_tag": "mfp-",
     }
@@ -188,13 +175,7 @@ def mfp(release: AbsRelease) -> None:
             y0=True,
             tag="growth",
             **trends,
-            **(
-                common
-                | {
-                    "lfooter": f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}Solow residual, PIM capital. "
-                    f"{MFP_NOTE}{data_to(growth)}"
-                }
-            ),
+            **(common | {"lfooter": f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}Solow residual. {MFP_NOTE}{data_to(growth)}"}),
         )
         comparison = pd.DataFrame(
             {"Labour Productivity": _sa(release, KEY_AGGS, GDP_PER_HOUR_DID), "MFP (Solow Residual)": level}
@@ -222,7 +203,7 @@ def gdp_decomposition(release: AbsRelease) -> None:
     coe = _sa(release, INCOME_FROM_GDP, COE_DID, exact=True)
     gos = _sa(release, INCOME_FROM_GDP, "Total corporations ;  Gross operating surplus ;", exact=True)
     alpha = (gos / (gos + coe)).dropna().mean()  # the capital share
-    capital = _pim_capital(release)
+    capital, _units, _stype = get_capital_stock()
 
     contributions = pd.DataFrame(
         {
@@ -235,9 +216,9 @@ def gdp_decomposition(release: AbsRelease) -> None:
     parts = ["Labour", "Capital", "MFP"]
 
     common: dict[str, Any] = {
-        "rfooter": f"{release.source}",
+        "rfooter": CAPITAL_SOURCE,
         "lfooter": f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}ΔY = (1-α)ΔL + αΔK + ΔMFP, "
-        f"α = {alpha:.2f} (capital share). PIM capital. {data_to(contributions)}",
+        f"α = {alpha:.2f} (capital share). {data_to(contributions)}",
         "pre_tag": "gdp-decomp-",
         "ylabel": "Percentage points",
         "annotate": True,
@@ -265,7 +246,7 @@ def gdp_decomposition(release: AbsRelease) -> None:
 def capital_deepening(release: AbsRelease) -> None:
     """Capital per hour worked and output per unit of capital, and both against labour productivity."""
     gdp, hours = _gdp_and_hours(release)
-    capital = _pim_capital(release)
+    capital, _units, _stype = get_capital_stock()
     y_norm = gdp / gdp.iloc[0] * PERCENT
     k_norm = capital / capital.iloc[0] * PERCENT
     l_norm = hours / hours.iloc[0] * PERCENT
@@ -285,8 +266,8 @@ def capital_deepening(release: AbsRelease) -> None:
     comparison = comparison / comparison.iloc[0] * PERCENT  # each series starts at 100
 
     kl: dict[str, Any] = {
-        "rfooter": f"{release.source}",
-        "lfooter": f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}PIM capital per hour worked (indexed). {data_to(deepening)}",
+        "rfooter": CAPITAL_SOURCE,
+        "lfooter": f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}Capital per hour worked (indexed). {data_to(deepening)}",
         "pre_tag": "capital-deepening-",
     }
     with chart_subdir(SUBDIR):
@@ -322,8 +303,8 @@ def capital_deepening(release: AbsRelease) -> None:
             title="Capital Productivity (Output per Unit of Capital)",
             ylabel=f"Index ({capital_productivity.index[0]} = 100)",
             annotate=True,
-            rfooter=f"{release.source}",
-            lfooter=f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}PIM output per unit of capital (indexed). "
+            rfooter=CAPITAL_SOURCE,
+            lfooter=f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}Output per unit of capital (indexed). "
             f"{data_to(capital_productivity)}",
             pre_tag="capital-productivity-",
         )
@@ -334,9 +315,8 @@ def capital_deepening(release: AbsRelease) -> None:
             annotate=True,
             legend=LEGEND,
             tag="comparison",
-            lfooter=f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}PIM capital. L = hours worked. Y/L = (K/L) × (Y/K). "
-            f"{data_to(comparison)}",
-            rfooter=f"{release.source}",
+            lfooter=f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}L = hours worked. Y/L = (K/L) × (Y/K). {data_to(comparison)}",
+            rfooter=CAPITAL_SOURCE,
             pre_tag="capital-productivity-",
         )
 

@@ -8,17 +8,18 @@ import pandas as pd
 import readabs as ra
 from mgplot import finalise_plot, line_plot, scatter_plot
 
-from au_econ.releases.abs.modellers_database_1364.common import (
-    BOTH_SOURCE,
+from au_econ.topics.productivity.common import (
     COVID_YEARS,
+    OKUN_SOURCE,
     PERCENT,
     QUARTERS_PER_YEAR,
     SA_CVM,
+    SA_CVM_SHORT,
     data_to,
 )
 
 if TYPE_CHECKING:
-    from au_econ.releases.abs.modellers_database_1364.common import ModellersData
+    from au_econ.topics.productivity.common import ProductivityData
 
 # --- constants
 GFC = 2008  # first year of the post-GFC era
@@ -39,7 +40,7 @@ EXPLANATION = (
 
 
 # --- helpers
-def _okun_data(data: ModellersData) -> pd.DataFrame:
+def _okun_data(data: ProductivityData) -> pd.DataFrame:
     """Return year-ended real GDP growth ("g") and the year-ended change in the unemployment rate ("dur")."""
     gdp, _ = data.used["gdp_cvm"]
     unemployed, _ = data.used["unemployed"]
@@ -136,10 +137,10 @@ def _rolling_stall_speed(frame: pd.DataFrame, years: int, source: str) -> None:
 
 
 # --- charts
-def okun_stall_speed(data: ModellersData) -> None:
+def okun_stall_speed(data: ProductivityData) -> None:
     """Chart Okun's law by era with each era's stall speed, then the stall speed on rolling windows."""
     frame = _okun_data(data)
-    source = BOTH_SOURCE
+    source = OKUN_SOURCE
     covid_first, covid_last = COVID_YEARS
     covid = _covid(frame)
     if not isinstance(frame.index, pd.PeriodIndex):
@@ -171,7 +172,7 @@ def okun_stall_speed(data: ModellersData) -> None:
         ylabel="Year-ended change in\nunemployment rate (ppt)",
         y0=True,
         legend={"loc": "upper right", "fontsize": "x-small"},
-        lfooter=f"{SA_CVM}Quarterly observations. COVID excluded from fits. {data_to(frame)}",
+        lfooter=f"{SA_CVM_SHORT}Quarterly observations. COVID excluded from fits. {data_to(frame)}",
         rfooter=source,
     )
     for rolling_years in ROLLING_YEARS:

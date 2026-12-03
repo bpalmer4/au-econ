@@ -31,6 +31,7 @@ au-econ/
   CACHE/                     downloaded files (http_cache); safe to delete, refetched
   .readabs_cache/            ABS and RBA files cached by readabs; safe to delete
   KEYS/                      API keys: fred.api, EIA-API-KEY.txt, webstat.api (never commit these)
+  data/                      frozen copies of discontinued data (committed; never refetched)
   scratch/                   throwaway work; scratch/check/ holds --check runs
   tools/                     chart comparison and footer checks (section 9); quote.py, a quick
                              chart of any Yahoo ticker (README)
@@ -59,7 +60,8 @@ section 4.
   `boe.py`, `chinabond.py` and others. Each fetches, caches and parses one provider's data
   and never combines it with another's. This is the only place that touches URLs.
   `http_cache.py` is the download cache; `abs_workbook.py` parses the Excel-only GFS and
-  taxation workbooks.
+  taxation workbooks; `abs_archive.py` reads frozen copies of discontinued ABS data from
+  `data/` (the Modellers' Database labour counts before the monthly Labour Force Survey).
 - **`analysis/`: pure transforms.** Maths that does not care where the data came from:
   `decompose.py` (seasonal adjustment, with the auto-ARIMA extension), `henderson.py`
   (Henderson moving averages), `epochs.py` (the table of governments and measures by

@@ -1,11 +1,15 @@
-"""Labour market series wanted by more than one module: the long-run unemployment rate.
+"""Labour market series wanted by more than one module: the long-run unemployment rate and counts.
 
 get_unemployment_rate() splices one monthly rate back to 1950 from three segments, highest
 priority first: the published Labour Force Survey rate (6202.0, monthly from February 1978),
-the ABS Modellers' Database rate (1364.0.15.003, quarterly counts turned into a rate and
-interpolated to monthly, from 1959Q3), and a backcast from the CES registered unemployment
-rate (RBA Occasional Paper 8 table 4.15), fitted to the survey over 1960-1970. Rebasing is
-off: these are rates, not index levels.
+the ABS Modellers' Database rate (1364.0.15.003, discontinued; quarterly counts from a frozen
+copy of the final edition turned into a rate and interpolated to monthly, from 1959Q3), and a
+backcast from the CES registered unemployment rate (RBA Occasional Paper 8 table 4.15), fitted
+to the survey over 1960-1970. Rebasing is off: these are rates, not index levels.
+
+get_labour_force_counts() returns quarterly labour force and unemployed from 1959Q3: survey
+quarterly averages, linked over the frozen Modellers' Database counts with rebase=True (counts
+are levels), so a level difference at the 1978 junction does not show up as growth.
 
 The pre-survey segment is an estimate, not an observation: a straight line fitted over ten
 years of overlap and applied to earlier years. get_unemployment_backcast_stats() returns the
@@ -22,10 +26,10 @@ import pandas as pd
 import readabs as ra
 from readabs import metacol as mc
 
+from au_econ.sources.abs_archive import get_mdb_labour
 from au_econ.sources.http_cache import get_file
 
 # --- segments
-MODELLERS_CATALOGUE, MODELLERS_TABLE = "1364.0.15.003", "1364015003"
 LFS_CATALOGUE, LFS_TABLE = "6202.0", "62020001"
 LFS_SELECTOR = {
     LFS_TABLE: mc.table,
@@ -33,6 +37,11 @@ LFS_SELECTOR = {
     "Seasonally Adjusted": mc.stype,
     "Percent": mc.unit,
 }
+LFS_COUNTS = {  # column name: survey description; both SA, in '000 like the frozen counts
+    "labour_force": "Labour force total ;  Persons ;",
+    "unemployed": "Unemployed total ;  Persons ;",
+}
+MONTHS_PER_QUARTER = 3
 
 # RBA Occasional Paper 8, table 4.15 (Unemployment). Column 38 is the CES registered
 # unemployment rate; column 0 is the financial year, labelled by its end year. Data start on
@@ -71,20 +80,14 @@ def _ces_rate() -> pd.Series:
 
 @cache
 def _modellers_rate() -> pd.Series:
-    """Monthly unemployment rate from the Modellers' Database, from 1959Q3 (cached; not for mutation).
+    """Monthly unemployment rate from the frozen Modellers' Database counts, 1959Q3 to 1979Q1 (cached).
 
-    The database publishes quarterly seasonally adjusted counts rather than the rate, so the
+    The database published quarterly seasonally adjusted counts rather than the rate, so the
     rate is computed from them, then interpolated to monthly. The survey was itself
     quarterly until February 1978, so the monthly detail is filled in, not surveyed.
     """
-    data, meta = ra.read_abs_cat(MODELLERS_CATALOGUE, single_excel_only=MODELLERS_TABLE, verbose=False)
-    unemployed, labour_force = ra.select(
-        [
-            (data, meta, {MODELLERS_TABLE: mc.table, "Total unemployed ;": mc.did}),
-            (data, meta, {MODELLERS_TABLE: mc.table, "Total labour force ;": mc.did}),
-        ]
-    )  # both are SA counts in '000, so the unit-coherence check passes
-    quarterly = (unemployed / labour_force * 100).dropna()
+    counts, _units = get_mdb_labour()
+    quarterly = (counts["unemployed"] / counts["labour_force"] * 100).dropna()
     return ra.qtly_to_monthly(quarterly).rename("Modellers' Database")
 
 
@@ -93,6 +96,29 @@ def _lfs_rate() -> pd.Series:
     """Monthly LFS unemployment rate, seasonally adjusted, as published (cached; not for mutation)."""
     data, meta = ra.read_abs_cat(LFS_CATALOGUE, single_excel_only=LFS_TABLE, verbose=False)
     return ra.select_one(data, meta, LFS_SELECTOR).dropna().rename("Labour Force Survey")
+
+
+@cache
+def _labour_counts() -> tuple[pd.DataFrame, str, dict[str, pd.DataFrame]]:
+    """Quarterly labour force and unemployed from 1959Q3 (cached; not for mutation): counts, units, reports.
+
+    Survey quarterly averages (complete quarters only) take priority; the frozen Modellers'
+    Database counts fill the years before, rebased onto the survey over their year of overlap.
+    """
+    data, meta = ra.read_abs_cat(LFS_CATALOGUE, single_excel_only=LFS_TABLE, verbose=False)
+    frozen, units = get_mdb_labour()
+    columns, reports = {}, {}
+    for column, did in LFS_COUNTS.items():
+        monthly = ra.select_one(
+            data, meta, {LFS_TABLE: mc.table, did: mc.did, "Seasonally Adjusted": mc.stype, units: mc.unit}
+        ).dropna()
+        index = monthly.index
+        if not isinstance(index, pd.PeriodIndex):
+            raise TypeError(f"{did} must have a PeriodIndex, got {type(index).__name__}")
+        by_quarter = monthly.groupby(index.asfreq("Q-DEC")).agg(["mean", "count"])
+        survey = by_quarter.loc[by_quarter["count"] == MONTHS_PER_QUARTER, "mean"]
+        columns[column], reports[column] = ra.splice([survey, frozen[column]], rebase=True, name=column)
+    return pd.DataFrame(columns), units, reports
 
 
 @cache
@@ -164,3 +190,18 @@ def get_unemployment_backcast_stats() -> dict[str, float]:
     """
     _rate, _report, stats = _unemployment_rate()
     return dict(stats)
+
+
+def get_labour_force_counts() -> tuple[pd.DataFrame, str, str]:
+    """Return quarterly labour force and unemployed from 1959Q3, as (frame copy, units, series type).
+
+    Columns: labour_force and unemployed, seasonally adjusted, in thousands.
+    """
+    counts, units, _reports = _labour_counts()
+    return counts.copy(), units, STYPE
+
+
+def get_labour_force_splice_reports() -> dict[str, pd.DataFrame]:
+    """Return copies of the ra.splice() reports for the counts, by column (rebase factor and junction)."""
+    _counts, _units, reports = _labour_counts()
+    return {column: report.copy() for column, report in reports.items()}

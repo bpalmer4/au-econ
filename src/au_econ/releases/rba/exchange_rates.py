@@ -15,6 +15,7 @@ import readabs as ra
 from babel.numbers import get_currency_name
 
 from au_econ.analysis.turning_points import local_extremes
+from au_econ.charting.distributions import monthly_change_histogram
 from au_econ.charting.turning_points import label_extremes
 from au_econ.sources import rba
 
@@ -49,6 +50,11 @@ TWI_YEARS = 10
 TWI_EXTREMES_WINDOW = 250  # about a year of trading days
 TWI_CONFIRM_DAYS = 60
 TWI_TAG = "-ten-year"
+
+# the distribution of month-end to month-end changes, for each of these history series
+AUD_USD_NAME = "AUD/USD Exchange Rate"
+AUD_JPY_NAME = "AUD/JPY Exchange Rate"
+HISTOGRAM_NAMES = (TWI_NAME, AUD_USD_NAME, AUD_JPY_NAME)
 
 
 @dataclass(frozen=True)
@@ -124,6 +130,14 @@ def _lheader(series: pd.Series, last: pd.Period, first: pd.Period | None = None)
     return ""
 
 
+def _series_id(data: FxData, name: str) -> str:
+    """Return the ID of the one history series whose title contains name."""
+    series_ids = [series_id for series_id, title in data.names.items() if name in title]
+    if len(series_ids) != 1:
+        raise ValueError(f"expected one {name!r} series in the history, found {series_ids}")
+    return series_ids[0]
+
+
 def _labelled_chart(
     series: pd.Series,
     title: str,
@@ -165,10 +179,7 @@ def short_run_exchange_rates(data: FxData) -> None:
         lheader = _lheader(series, data.current.index[-1], first=data.current.index[0])
         _labelled_chart(series, title, ylabel, lheader)
 
-    twi_ids = [series_id for series_id, name in data.names.items() if TWI_NAME in name]
-    if len(twi_ids) != 1:
-        raise ValueError(f"expected one {TWI_NAME!r} series in the history, found {twi_ids}")
-    twi_id = twi_ids[0]
+    twi_id = _series_id(data, TWI_NAME)
     twi = data.history[twi_id].dropna()
     twi.name = None
     start = (twi.index[-1].to_timestamp() - pd.DateOffset(years=TWI_YEARS)).to_period("D")
@@ -207,7 +218,21 @@ def long_run_exchange_rates(data: FxData) -> None:
         )
 
 
+def monthly_change_histograms(data: FxData) -> None:
+    """Chart a histogram of the monthly changes in each HISTOGRAM_NAMES series, marking the latest month."""
+    for name in HISTOGRAM_NAMES:
+        series_id = _series_id(data, name)
+        monthly_change_histogram(
+            data.history[series_id],
+            title=data.names[series_id],
+            lfooter_lead=f"{GEOGRAPHY}. ",
+            rfooter=SOURCE,
+            pre_tag=PRE_TAG,
+        )
+
+
 CHARTS = (
     (short_run_exchange_rates, ()),
     (long_run_exchange_rates, ()),
+    (monthly_change_histograms, ()),
 )

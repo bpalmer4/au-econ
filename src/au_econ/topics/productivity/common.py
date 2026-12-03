@@ -1,4 +1,4 @@
-"""Shared pieces of the Modellers' Database module: the data, windows, and the decade-average chart."""
+"""Shared pieces of the Productivity module: the data, windows, and the decade-average chart."""
 
 # --- dependencies
 import io
@@ -12,7 +12,9 @@ from mgplot import line_plot_finalise
 from readabs import metacol as mc
 
 from au_econ.charting.footers import SERIES_TYPE_NOTES, data_to
+from au_econ.series.capital import get_capital_stock
 from au_econ.series.gdp import get_gdp
+from au_econ.series.labour import get_labour_force_counts
 from au_econ.sources.http_cache import get_file
 
 __all__ = ["data_to"]  # re-exported: the module's chart files take it from here
@@ -21,11 +23,10 @@ __all__ = ["data_to"]  # re-exported: the module's chart files take it from here
 KEY_AGGS = "5206001_Key_Aggregates"
 INCOME_TABLE = "5206007_Income_From_GDP"
 VOLUME_MEASURES = "5206002_Expenditure_Volume_Measures"
-MODELLERS = "1364.0.15.003"
-MODELLERS_SOURCE = f"ABS: {MODELLERS}"
-BOTH_SOURCE = f"ABS: {MODELLERS}, 5206.0"  # the Modellers' Database and the National Accounts
+CAPITAL_SOURCE = "ABS: 5204.0, 5206.0"  # the annual capital stock, interpolated with quarterly investment
+OKUN_SOURCE = "ABS: 1364.0.15.003, 5206.0, 6202.0"  # 1364: the frozen pre-1978 labour counts
+DECOMPOSITION_SOURCE = "ABS: 1364.0.15.003, 5204.0, 5206.0, 6202.0"
 SA = "Seasonally Adjusted"
-CAPITAL_DID = "Non-financial and financial corporations ; Net capital stock (Chain volume measures) ;"
 PERCENT = 100
 QUARTERS_PER_YEAR = 4
 HENDERSON_TERMS = 13
@@ -38,6 +39,7 @@ SA_NOTE = f"{SERIES_TYPE_NOTES[SA]} "
 ORIGINAL_NOTE = f"{SERIES_TYPE_NOTES['Original']} "
 CVM_NOTE = "Chain volume measures. "
 SA_CVM = f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}"
+SA_CVM_SHORT = f"{AUSTRALIA}Seas adj. {CVM_NOTE}"  # where a long rfooter leaves the lfooter little room
 
 # --- RBA Occasional Paper 8, table 4.12: aggregate weekly hours, an August snapshot each year
 OP8_HOURS_URL = "https://www.rba.gov.au/statistics/xls/op8/4-12.xls"
@@ -48,38 +50,35 @@ AUGUST = 8
 
 
 @dataclass(frozen=True)
-class ModellersData:
-    """The National Accounts release, and the shared series: {name: (series, metadata row)}."""
+class ProductivityData:
+    """The National Accounts release, and the shared series: {name: (series, units)}."""
 
     data: dict[str, pd.DataFrame]
     meta: pd.DataFrame
     source: str
-    used: dict[str, tuple[pd.Series, pd.Series]]
+    used: dict[str, tuple[pd.Series, str]]
 
 
-def used_often(data: dict[str, pd.DataFrame], meta: pd.DataFrame) -> dict[str, tuple[pd.Series, pd.Series]]:
-    """Return the seasonally adjusted series several charts share, each with its metadata row."""
-    md_data, md_meta = ra.read_abs_cat(MODELLERS, verbose=False)
+def used_often(data: dict[str, pd.DataFrame], meta: pd.DataFrame) -> dict[str, tuple[pd.Series, str]]:
+    """Return the seasonally adjusted series several charts share, each with its units."""
 
-    def select(
-        frames: dict[str, pd.DataFrame], rows: pd.DataFrame, selector: dict[str, str]
-    ) -> tuple[pd.Series, pd.Series]:
-        row = ra.search_abs_meta(rows, selector | {SA: mc.stype}, validate_unique=True).iloc[0]
-        series = frames[row[mc.table]][row[mc.id]].dropna()
+    def select(selector: dict[str, str]) -> tuple[pd.Series, str]:
+        row = ra.search_abs_meta(meta, selector | {SA: mc.stype}, validate_unique=True).iloc[0]
+        series = data[row[mc.table]][row[mc.id]].dropna()
         if series.empty:
             raise ValueError(f"No data for {row[mc.did]}")
-        return series, row
+        return series, str(row[mc.unit])
 
+    counts, count_units, _stype = get_labour_force_counts()
+    capital, capital_units, _stype = get_capital_stock()
     return {
-        "gdp_cvm": select(
-            data, meta, {KEY_AGGS: mc.table, "Gross domestic product: Chain volume measures ;": mc.did}
-        ),
-        "hours": select(data, meta, {KEY_AGGS: mc.table, "Hours worked: Index ;": mc.did}),
-        "gdp_per_hour": select(data, meta, {KEY_AGGS: mc.table, "GDP per hour worked: Index ;": mc.did}),
-        "coe": select(data, meta, {INCOME_TABLE: mc.table, "Compensation of employees ;": mc.did}),
-        "capital": select(md_data, md_meta, {CAPITAL_DID: mc.did}),
-        "labour_force": select(md_data, md_meta, {"Total labour force ;": mc.did}),
-        "unemployed": select(md_data, md_meta, {"Total unemployed ;": mc.did}),
+        "gdp_cvm": select({KEY_AGGS: mc.table, "Gross domestic product: Chain volume measures ;": mc.did}),
+        "hours": select({KEY_AGGS: mc.table, "Hours worked: Index ;": mc.did}),
+        "gdp_per_hour": select({KEY_AGGS: mc.table, "GDP per hour worked: Index ;": mc.did}),
+        "coe": select({INCOME_TABLE: mc.table, "Compensation of employees ;": mc.did}),
+        "capital": (capital, capital_units),
+        "labour_force": (counts["labour_force"], count_units),
+        "unemployed": (counts["unemployed"], count_units),
     }
 
 

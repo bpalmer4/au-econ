@@ -28,6 +28,7 @@ from au_econ.releases.abs.consumer_price_index_6401.measures import (
     long_headline,
     to_monthly,
 )
+from au_econ.series.labour import get_unemployment_rate
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -59,7 +60,6 @@ WPI, WPI_TABLE = "6345.0", "634501"
 PPI, PPI_TABLE = "6427.0", "642701"
 LFS, LFS_TABLE = "6202.0", "62020001"
 AWE, AWE_TABLE = "6302.0", "6302002"
-MODELLERS, MODELLERS_TABLE = "1364.0.15.003", "1364015003"
 CPI = "6401.0"
 
 
@@ -206,6 +206,7 @@ PHILLIPS: dict[str, Request] = {
     "Unemployment rate monthly (SA)": (LFS, LFS_TABLE, "Unemployment rate ;  Persons ;", "S", "", False, False),
 }
 PHILLIPS_FROM = "2021Q1"
+PHILLIPS_FIT_TO = "2023Q4"  # last quarter in the stylised fit
 TRIMMED_MEAN_SOURCE = "ABS: 6202.0, 6401.0"
 PHILLIPS_LFOOTER = f"{AUSTRALIA}Seasonally adjusted. Unemployment rate is quarterly mean. "
 TARGET_LINE = 2.5
@@ -519,7 +520,16 @@ def phillips_curves(release: AbsRelease) -> None:
                 fontsize="x-small",
                 ha="right",
             )
-        _regression(ax, frame, "Stylised Phillips curve", degree=3, color="darkred", linestyle="--", lw=0.75)
+        fit = frame.loc[:PHILLIPS_FIT_TO]
+        _regression(
+            ax,
+            fit,
+            f"Stylised Phillips curve {fit.index[0]}-{fit.index[-1]}",
+            degree=3,
+            color="darkred",
+            linestyle="--",
+            lw=0.75,
+        )
         ax.axvline(TARGET_LINE, color="darkblue", linestyle=":", lw=0.75, label="2.5% Inflation target")
         if last > 0.0:
             ax.axhline(last, color="darkgreen", linestyle="-.", lw=0.75, label=f"Unemployment rate {last_date}")
@@ -623,16 +633,8 @@ def nominal_gdp(_release: AbsRelease) -> None:
 
 def misery_index(release: AbsRelease) -> None:
     """Unemployment plus CPI inflation since 1959, with periods of stagflation shaded."""
-    # before the monthly series: the Modellers' Database quarterly rate, unemployed over labour force
-    modellers, modellers_meta = _read(MODELLERS, MODELLERS_TABLE)
-    _, unemployed_id, _ = ra.find_abs_id(modellers_meta, {MODELLERS_TABLE: mc.table, "Total unemployed ;": mc.did})
-    _, labour_force_id, _ = ra.find_abs_id(
-        modellers_meta, {MODELLERS_TABLE: mc.table, "Total labour force ;": mc.did}
-    )
-    quarterly_rate = modellers[unemployed_id] / modellers[labour_force_id] * PERCENT
-    unemployment = _load(release, PHILLIPS["Unemployment rate monthly (SA)"]).combine_first(
-        ra.qtly_to_monthly(quarterly_rate)
-    )
+    # the survey's monthly rate, over the Modellers' Database quarterly rate before 1978
+    unemployment, _units, _stype = get_unemployment_rate()
     frame = pd.DataFrame(
         {"Unemployment rate": unemployment, "CPI inflation (annual)": ra.qtly_to_monthly(long_headline(release))}
     )

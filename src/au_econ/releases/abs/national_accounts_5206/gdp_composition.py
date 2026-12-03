@@ -59,6 +59,30 @@ EXPENDITURE_STACK = (
 )
 TO_GROWTH = "Contributions to growth ;"
 
+# demand bars: latest-quarter (published) and year-ended (derived from volumes) contributions
+GDP_BAR = "GDP"
+DEMAND_ITEMS = {  # label: volume description (5206002); the published contribution appends TO_GROWTH
+    GDP_BAR: "GROSS DOMESTIC PRODUCT ;",
+    "Household consumption": "Households ;  Final consumption expenditure ;",
+    "Dwelling investment": "Private ;  Gross fixed capital formation - Dwellings - Total ;",
+    "Ownership transfer costs": "Private ;  Gross fixed capital formation - Ownership transfer costs ;",
+    "Business investment": "Private ;  Gross fixed capital formation - Total private business investment ;",
+    "Government consumption": "General government ;  Final consumption expenditure ;",
+    "Public investment": "Public ;  Gross fixed capital formation ;",
+    "Second-hand construction": (
+        "Private ;  Gross fixed capital formation - Non-dwelling construction - "
+        "Net purchase of second hand assets ;"
+    ),
+    "Second-hand machinery": (
+        "Private ;  Gross fixed capital formation - Machinery and equipment - Net purchase of second hand assets ;"
+    ),
+    "Inventories": "Changes in inventories ;",
+    "Exports": "Exports of goods and services ;",
+    "Imports": "Imports of goods and services ;",
+    "Statistical discrepancy": "Statistical discrepancy (E) ;",
+}
+QQ, CHECK_QUARTERS = "Q/Q", 20  # CHECK_QUARTERS: quarters over which the level method is checked
+
 # private demand: component levels (5206002) and their totals
 PFD_COMPONENTS = {
     "Household consumption": "Households ;  Final consumption expenditure ;",
@@ -323,6 +347,25 @@ def _income_contributions(
     return comp, total
 
 
+def _demand_bars(frame: pd.DataFrame) -> pd.DataFrame:
+    """Group demand items into the chart's bars, moving second-hand asset purchases from business to public."""
+    second_hand = frame["Second-hand construction"] + frame["Second-hand machinery"]
+    return pd.DataFrame(
+        {
+            GDP_BAR: frame[GDP_BAR],
+            "Household consumption": frame["Household consumption"],
+            "Dwelling investment": frame["Dwelling investment"],
+            "Ownership transfer costs": frame["Ownership transfer costs"],
+            "Business investment*": frame["Business investment"] - second_hand,
+            "Public demand*": frame["Government consumption"] + frame["Public investment"] + second_hand,
+            "Inventories": frame["Inventories"],
+            "Exports": frame["Exports"],
+            "Imports": frame["Imports"],
+            "Statistical discrepancy": frame["Statistical discrepancy"],
+        }
+    )
+
+
 # --- charts
 def expenditure_contributions(release: AbsRelease) -> None:
     """Stacked published expenditure contributions to quarterly GDP growth, with GDP growth as dots."""
@@ -338,6 +381,60 @@ def expenditure_contributions(release: AbsRelease) -> None:
             legend={"loc": "best", "fontsize": 8, "ncol": 4},
             rfooter=SOURCE,
             lfooter=f"{CVM_SA}Dots = GDP growth. {ROUNDED}{data_to(comp)}",
+        )
+
+
+def demand_contribution_bars(release: AbsRelease) -> None:
+    """Contributions to GDP growth by demand component: the latest quarter (published) and year-ended (derived).
+
+    The ABS publishes quarterly contributions only. Year-ended contributions are the four-quarter
+    change in each component's volume over GDP four quarters earlier (imports negated); the same
+    sum over one quarter is checked against the published quarterly contributions.
+    """
+    contribution_items = {label: f"{did.removesuffix(' ;')}: {TO_GROWTH}" for label, did in DEMAND_ITEMS.items()}
+    frames = [
+        pd.DataFrame(
+            ra.read_abs_by_desc(
+                wanted=wanted,
+                abs_dict=release.data,
+                abs_meta=release.meta,
+                table=EXPENDITURE_VOLUME,
+                stype=SA,
+                exact_match=True,
+            )[0]
+        )
+        for wanted in (DEMAND_ITEMS, contribution_items)
+    ]
+    volumes = _demand_bars(frames[0])
+    volumes["Imports"] = -volumes["Imports"]  # imports subtract from GDP
+    quarterly = _demand_bars(frames[1]).dropna()
+
+    def contribution(periods: int) -> pd.DataFrame:
+        return volumes.diff(periods).div(volumes[GDP_BAR].shift(periods), axis=0).mul(PERCENT).dropna()
+
+    year_ended = contribution(QUARTERS_PER_YEAR)
+    gap = (contribution(1) - quarterly).iloc[-CHECK_QUARTERS:].abs().max().max()
+    print(f"Contributions: level method vs published Q/Q, max gap over {CHECK_QUARTERS} quarters: {gap:.2f} ppt")
+    latest = quarterly.index[-1]
+    if year_ended.index[-1] != latest:
+        raise ValueError(f"Year-ended contributions end {year_ended.index[-1]}, published Q/Q end {latest}")
+
+    bars = pd.DataFrame({QQ: quarterly.loc[latest], "Year-ended": year_ended.loc[latest]})
+    unexplained = bars.loc[GDP_BAR] - bars.drop(GDP_BAR).sum()
+    print(f"Contributions: GDP less the sum of the bars, {latest}: {unexplained.round(2).to_dict()} ppt")
+    with chart_subdir(SUBDIR):
+        bar_plot_finalise(
+            bars.iloc[::-1],  # the first bar is drawn at the bottom
+            horizontal=True,
+            annotate=True,
+            above=True,
+            rounding=1,
+            title=f"Contributions to GDP Growth: {latest}",
+            xlabel="Percentage points",
+            x0=True,
+            legend={"loc": "best", "fontsize": "small"},
+            lfooter=f"{CVM_SA}*Adjusted for second-hand asset transfers. ",
+            rfooter=SOURCE,
         )
 
 
@@ -572,6 +669,7 @@ def income_shares(release: AbsRelease) -> None:
 # --- table of contents, in run order
 CHARTS = (
     (expenditure_contributions, ()),
+    (demand_contribution_bars, ()),
     (demand_contributions, ()),
     (gdpe_distributions, ()),
     (gdpe_component_bars, ()),

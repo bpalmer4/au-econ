@@ -74,6 +74,7 @@ TREND_CHARTS = (
 QUARTERLY_TRIMMED_MEAN = "Qrtly Trimmed Mean CPI (SA, pre-2025 methodology)"
 QUARTERLY_TRIMMED_MEAN_FROM = pd.Period("2018Q4", freq="Q")
 GROWTH = {
+    "Qrtly Headline CPI (Orig)": (QUARTERLY_ALL_GROUPS, "All groups CPI ;  Australia ;", ORIGINAL),
     "Qrtly Headline CPI (SA, pre-2025 methodology)": (
         APPENDIX,
         "All groups CPI, seasonally adjusted",

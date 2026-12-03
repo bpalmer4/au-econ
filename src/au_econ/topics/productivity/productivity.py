@@ -11,8 +11,9 @@ from statsmodels.tsa.filters.hp_filter import hpfilter
 
 from au_econ.analysis.henderson import hma
 from au_econ.charting.windows import quarterly_plot_times
-from au_econ.releases.abs.modellers_database_1364.common import (
-    BOTH_SOURCE,
+from au_econ.topics.productivity.common import (
+    CAPITAL_SOURCE,
+    DECOMPOSITION_SOURCE,
     HENDERSON_TERMS,
     INCOME_TABLE,
     KEY_AGGS,
@@ -28,7 +29,7 @@ from au_econ.releases.abs.modellers_database_1364.common import (
 )
 
 if TYPE_CHECKING:
-    from au_econ.releases.abs.modellers_database_1364.common import ModellersData
+    from au_econ.topics.productivity.common import ProductivityData
 
 # --- constants
 GROWTH_FROM = quarterly_plot_times[1]
@@ -85,7 +86,7 @@ INDUSTRY_STYLES = ("-",) * 4 + ("--",) * 4 + ("-.",) * 4 + (":",) * 4
 
 
 # --- helpers
-def _sa(data: ModellersData, table: str, did: str) -> pd.Series:
+def _sa(data: ProductivityData, table: str, did: str) -> pd.Series:
     """Return a seasonally adjusted series by exact description, without gaps."""
     _table, series_id, _units = ra.find_abs_id(
         data.meta, {table: mc.table, SA: mc.stype, did: mc.did}, exact_match=True, verbose=False
@@ -93,14 +94,14 @@ def _sa(data: ModellersData, table: str, did: str) -> pd.Series:
     return data.data[table][series_id].dropna()
 
 
-def _labour_growth(data: ModellersData) -> pd.Series:
+def _labour_growth(data: ProductivityData) -> pd.Series:
     """Return year-on-year growth in GDP per hour worked."""
     labour_prod, _ = data.used["gdp_per_hour"]
     return ra.percent_change(labour_prod, QUARTERS_PER_YEAR).dropna()
 
 
 # --- charts
-def labour_productivity(data: ModellersData) -> None:
+def labour_productivity(data: ProductivityData) -> None:
     """Chart GDP and market sector GVA per hour worked: levels, COVID recovery, growth, comparisons, trends."""
 
     def common(title: str, plotted: pd.Series | pd.DataFrame) -> dict[str, Any]:
@@ -170,7 +171,7 @@ def labour_productivity(data: ModellersData) -> None:
         )
 
 
-def long_run_productivity(data: ModellersData) -> None:
+def long_run_productivity(data: ProductivityData) -> None:
     """Chart GDP per hour worked spliced back to 1966: level and annual growth."""
     index, units, _stype = get_productivity_index()
     junction = pd.Period(get_productivity_splice_report()["window_start"].iloc[0], freq="Q-DEC")
@@ -192,8 +193,8 @@ def long_run_productivity(data: ModellersData) -> None:
     )
 
 
-def mfp(data: ModellersData) -> None:
-    """Chart multifactor productivity as a Solow residual, with the Modellers' Database capital stock."""
+def mfp(data: ProductivityData) -> None:
+    """Chart multifactor productivity as a Solow residual, with the corporations' net capital stock."""
     gdp, _ = data.used["gdp_cvm"]
     hours, _ = data.used["hours"]
     coe, _ = data.used["coe"]
@@ -210,7 +211,7 @@ def mfp(data: ModellersData) -> None:
 
     lfooter = f"{SA_CVM}Solow residual. "
     common: dict[str, Any] = {
-        "rfooter": BOTH_SOURCE,
+        "rfooter": CAPITAL_SOURCE,
         "lfooter": f"{lfooter}{data_to(level)}",
         "pre_tag": "mfp-",
     }
@@ -264,8 +265,8 @@ def mfp(data: ModellersData) -> None:
     print(f"MFP growth (latest YoY): {growth.iloc[-1]:.2f}%")
 
 
-def gdp_decomposition(data: ModellersData) -> None:
-    """Chart Solow growth accounting with the Modellers' Database labour force and capital stock."""
+def gdp_decomposition(data: ProductivityData) -> None:
+    """Chart Solow growth accounting with the labour force and the corporations' net capital stock."""
     gdp, _ = data.used["gdp_cvm"]
     coe, _ = data.used["coe"]
     gos = _sa(data, INCOME_TABLE, "Total corporations ;  Gross operating surplus ;")
@@ -284,10 +285,10 @@ def gdp_decomposition(data: ModellersData) -> None:
         contributions["GDP Growth"] - contributions["Labour Growth"] - contributions["Capital Growth"]
     )
     parts = ["Labour Growth", "Capital Growth", "MFP Growth"]
-    method = f"ΔY = (1-α)ΔL + αΔK + ΔMFP, α = {alpha:.2f} (capital share). "
     common: dict[str, Any] = {
-        "rfooter": BOTH_SOURCE,
-        "lfooter": f"{SA_CVM}{method}{data_to(contributions)}",
+        "rfooter": DECOMPOSITION_SOURCE,
+        "lfooter": f"{SA_CVM}{data_to(contributions)}",
+        "lheader": f"ΔY = (1-α)ΔL + αΔK + ΔMFP, α = {alpha:.2f} (capital share).",  # too long for the footer
         "pre_tag": "gdp-decomp-",
     }
     lines: dict[str, Any] = {"annotate": True, "y0": True, "legend": LEGEND}
@@ -312,6 +313,7 @@ def gdp_decomposition(data: ModellersData) -> None:
         tag="check",
         rfooter=common["rfooter"],
         lfooter=common["lfooter"],
+        lheader=common["lheader"],
         pre_tag="gdp-decomp-",
         **lines,
     )
@@ -341,7 +343,7 @@ def gdp_decomposition(data: ModellersData) -> None:
     )
 
 
-def productivity_decade_averages(data: ModellersData) -> None:
+def productivity_decade_averages(data: ProductivityData) -> None:
     """Chart labour productivity growth with decade averages: calendar decades and years ending 6 to 5."""
     growth = _labour_growth(data)
     decade_average_plot(
@@ -363,7 +365,7 @@ def productivity_decade_averages(data: ModellersData) -> None:
     )
 
 
-def productivity_moving_average(data: ModellersData) -> None:
+def productivity_moving_average(data: ProductivityData) -> None:
     """Chart labour productivity growth with its 10-year moving average."""
     growth = _labour_growth(data)
     moving = growth.rolling(window=MOVING_AVERAGE_QUARTERS, min_periods=MOVING_AVERAGE_QUARTERS).mean()
@@ -385,7 +387,7 @@ def productivity_moving_average(data: ModellersData) -> None:
     )
 
 
-def industry_productivity(data: ModellersData) -> None:
+def industry_productivity(data: ProductivityData) -> None:
     """Chart real GVA per hour worked, indexed and Henderson-smoothed, for each market-sector industry."""
     hours_data, hours_meta = ra.read_abs_cat(LABOUR_ACCOUNT, verbose=False)
     meta = data.meta

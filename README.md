@@ -160,6 +160,7 @@ keep the output short.
 | `CHARTS/` | the charts |
 | `CACHE/`, `.readabs_cache/`, `.sdmxabs_cache/` | downloaded data; safe to delete (refetched next run) |
 | `KEYS/` | API keys (never commit) |
+| `data/` | frozen copies of discontinued data (committed; do not delete) |
 | `scratch/check/` | `--check` runs |
 | `tools/` | chart comparison, footer checks and quick price charts (`quote.py`) |
 | `docs/` | how-it-works.md |

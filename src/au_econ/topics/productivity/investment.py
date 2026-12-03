@@ -11,7 +11,8 @@ from readabs import metacol as mc
 
 from au_econ.analysis.henderson import hma
 from au_econ.charting.windows import quarterly_plot_times
-from au_econ.releases.abs.modellers_database_1364.common import (
+from au_econ.series.prices import get_cpi
+from au_econ.topics.productivity.common import (
     AUSTRALIA,
     HENDERSON_TERMS,
     KEY_AGGS,
@@ -26,10 +27,9 @@ from au_econ.releases.abs.modellers_database_1364.common import (
     decade_average_plot,
     is_quarter_end,
 )
-from au_econ.series.prices import get_cpi
 
 if TYPE_CHECKING:
-    from au_econ.releases.abs.modellers_database_1364.common import ModellersData
+    from au_econ.topics.productivity.common import ProductivityData
 
 # --- constants
 BUSINESS_INVESTMENT_GROWTH_DID = (
@@ -85,7 +85,7 @@ LEGEND_HEADROOM = 0.5  # empty space above the lending bars for the legend, as a
 
 
 # --- helpers
-def _sa(data: ModellersData, did: str, table: str) -> pd.Series:
+def _sa(data: ProductivityData, did: str, table: str) -> pd.Series:
     """Return a seasonally adjusted series by description, or raise if it is empty."""
     _table, ident, _units = ra.find_abs_id(data.meta, {did: mc.did, SA: mc.stype, table: mc.table}, verbose=False)
     series = data.data[table][ident].dropna()
@@ -119,7 +119,7 @@ def _contributions_chart(contributions: pd.DataFrame, growth: pd.Series, **kwarg
 
 
 # --- charts
-def investment_per_hour(data: ModellersData) -> None:
+def investment_per_hour(data: ProductivityData) -> None:
     """Chart real business investment per hour worked: level, and growth with decade averages."""
     growth = _sa(data, BUSINESS_INVESTMENT_GROWTH_DID, VOLUME_MEASURES)
     investment = (INDEX_BASE * (1 + growth / PERCENT).cumprod()).rename("investment")
@@ -151,7 +151,7 @@ def investment_per_hour(data: ModellersData) -> None:
     )
 
 
-def business_investment_growth(data: ModellersData) -> None:
+def business_investment_growth(data: ProductivityData) -> None:
     """Chart annualised business investment growth over a background of the inflation regime."""
     growth = ra.annualise_percentages(
         _sa(data, BUSINESS_INVESTMENT_GROWTH_DID, VOLUME_MEASURES), periods_per_year=QUARTERS_PER_YEAR
@@ -204,7 +204,7 @@ def business_investment_growth(data: ModellersData) -> None:
         )
 
 
-def credit_vs_capex(_data: ModellersData) -> None:
+def credit_vs_capex(_data: ProductivityData) -> None:
     """Chart year-ended growth in business credit against non-mining capex, nominal and volume."""
     # year-ended growth in non-financial business credit (RBA D1, SA) at each quarter's last month
     credit_data, credit_meta = ra.read_rba_table(CREDIT_TABLE)
@@ -242,7 +242,7 @@ def credit_vs_capex(_data: ModellersData) -> None:
     )
 
 
-def capex_by_asset(_data: ModellersData) -> None:
+def capex_by_asset(_data: ProductivityData) -> None:
     """Chart contributions to year-ended growth in non-mining capex (volume) by asset type."""
     total = _capex(CAPEX_CVM_TABLE, CAPEX_TOTAL_ASSET_DID)
     year_ago = total.shift(QUARTERS_PER_YEAR)
@@ -267,7 +267,7 @@ def capex_by_asset(_data: ModellersData) -> None:
     )
 
 
-def capex_by_industry(_data: ModellersData) -> None:
+def capex_by_industry(_data: ProductivityData) -> None:
     """Chart contributions to year-ended growth in non-mining capex (volume) by industry."""
     total = _capex(CAPEX_CVM_TABLE, CAPEX_TOTAL_ASSET_DID)
     year_ago = total.shift(QUARTERS_PER_YEAR)
@@ -293,7 +293,7 @@ def capex_by_industry(_data: ModellersData) -> None:
     )
 
 
-def lending_by_industry(_data: ModellersData) -> None:
+def lending_by_industry(_data: ProductivityData) -> None:
     """Chart contributions to year-ended growth in lending to non-financial industries."""
     # business lending outstanding by industry (RBA D14.1), summed across business sizes, by quarter
     lending, lending_meta = ra.read_rba_table(LENDING_TABLE)

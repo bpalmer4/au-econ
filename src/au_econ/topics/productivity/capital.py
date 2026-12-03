@@ -1,4 +1,4 @@
-"""Capital: the Modellers' Database capital stock, capital deepening, and capital productivity."""
+"""Capital: the corporations' net capital stock, capital deepening, and capital productivity."""
 
 # --- dependencies
 from typing import TYPE_CHECKING, Any
@@ -6,38 +6,31 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import readabs as ra
 from mgplot import line_plot_finalise, multi_start
-from readabs import metacol as mc
 
 from au_econ.analysis.henderson import hma
 from au_econ.charting.windows import quarterly_plot_times
-from au_econ.releases.abs.modellers_database_1364.common import (
+from au_econ.topics.productivity.common import (
     AUSTRALIA,
-    BOTH_SOURCE,
+    CAPITAL_SOURCE,
     HENDERSON_TERMS,
     LEGEND,
-    MODELLERS_SOURCE,
     PERCENT,
     QUARTERS_PER_YEAR,
-    SA,
     SA_CVM,
     SA_NOTE,
-    VOLUME_MEASURES,
     data_to,
     decade_average_plot,
 )
 
 if TYPE_CHECKING:
-    from au_econ.releases.abs.modellers_database_1364.common import ModellersData
+    from au_econ.topics.productivity.common import ProductivityData
 
 # --- constants
-ANNUAL_DEPRECIATION = 0.025
-OPENING_STOCK_MULTIPLE = 40  # the opening capital stock, in quarters of the first GFCF
-GFCF_DID = "All sectors ;  Gross fixed capital formation ;"
 RECENT_QUARTERS = 60
 
 
 # --- helpers
-def _deepening(data: ModellersData) -> pd.Series:
+def _deepening(data: ProductivityData) -> pd.Series:
     """Return capital per hour worked, both indexed to their first quarter."""
     capital, _ = data.used["capital"]
     hours, _ = data.used["hours"]
@@ -53,71 +46,7 @@ def _growth_with_trend(series: pd.Series) -> pd.DataFrame:
 
 
 # --- charts
-def capital_stock_comparison(data: ModellersData) -> None:
-    """Chart a perpetual-inventory capital stock built from GFCF against the Modellers' Database stock."""
-    _table, gfcf_id, _units = ra.find_abs_id(
-        data.meta, {VOLUME_MEASURES: mc.table, SA: mc.stype, GFCF_DID: mc.did}, verbose=False
-    )
-    gfcf = data.data[VOLUME_MEASURES][gfcf_id].dropna()
-    depreciation = ANNUAL_DEPRECIATION / QUARTERS_PER_YEAR
-    capital_pi = pd.Series(index=gfcf.index, dtype=float)
-    capital_pi.iloc[0] = gfcf.iloc[0] * OPENING_STOCK_MULTIPLE
-    for i in range(1, len(gfcf)):
-        capital_pi.iloc[i] = (1 - depreciation) * capital_pi.iloc[i - 1] + gfcf.iloc[i]
-    capital_abs, capital_meta = data.used["capital"]
-
-    common: dict[str, Any] = {
-        "rfooter": BOTH_SOURCE,
-        "lfooter": f"{SA_CVM}PI = perpetual inventory (2.5% p.a. depreciation). "
-        f"{data_to(pd.DataFrame({'pi': capital_pi, 'abs': capital_abs}).dropna())}",
-        "pre_tag": "capital-comparison-",
-    }
-    levels, units = ra.recalibrate(
-        pd.DataFrame(
-            {"Perpetual Inventory (from GFCF)": capital_pi, "ABS Modellers Database": capital_abs}
-        ).dropna(),
-        capital_meta[mc.unit],
-    )
-    line_plot_finalise(
-        levels,
-        title="Capital Stock: Perpetual Inventory vs ABS Official",
-        ylabel=units,
-        annotate=True,
-        legend=LEGEND,
-        **common,
-    )
-    line_plot_finalise(
-        pd.DataFrame(
-            {
-                "Perpetual Inventory": ra.percent_change(capital_pi, QUARTERS_PER_YEAR),
-                "ABS Modellers Database": ra.percent_change(capital_abs, QUARTERS_PER_YEAR),
-            }
-        ).dropna(),
-        title="Capital Stock Growth (YoY): PI vs ABS Official",
-        ylabel="Per cent",
-        annotate=True,
-        y0=True,
-        legend=LEGEND,
-        tag="growth",
-        **common,
-    )
-    line_plot_finalise(
-        pd.DataFrame(
-            {
-                "Perpetual Inventory": capital_pi / capital_pi.iloc[0] * PERCENT,
-                "ABS Modellers Database": capital_abs / capital_abs.iloc[0] * PERCENT,
-            }
-        ).dropna(),
-        title="Capital Stock Index: PI vs ABS Official",
-        ylabel="Index (start = 100)",
-        annotate=True,
-        legend=LEGEND,
-        tag="index",
-        **common,
-    )
-
-
-def capital_deepening(data: ModellersData) -> None:
+def capital_deepening(data: ProductivityData) -> None:
     """Chart capital stock growth, capital per hour worked, hours worked, and deepening against productivity."""
     capital, _ = data.used["capital"]
     hours, _ = data.used["hours"]
@@ -132,14 +61,14 @@ def capital_deepening(data: ModellersData) -> None:
             y0=True,
             legend=LEGEND,
             tag=tag,
-            rfooter=MODELLERS_SOURCE,
+            rfooter=CAPITAL_SOURCE,
             lfooter=f"{SA_CVM}{data_to(capital_growth)}",
             pre_tag="capital-",
         )
 
     deepening = _deepening(data)
     common: dict[str, Any] = {
-        "rfooter": BOTH_SOURCE,
+        "rfooter": CAPITAL_SOURCE,
         "lfooter": f"{SA_CVM}Capital per hour worked (indexed). {data_to(deepening)}",
         "pre_tag": "capital-deepening-",
     }
@@ -207,10 +136,10 @@ def capital_deepening(data: ModellersData) -> None:
     )
 
 
-def deepening_decade_averages(data: ModellersData) -> None:
+def deepening_decade_averages(data: ProductivityData) -> None:
     """Chart capital deepening growth with decade averages: calendar decades and years ending 6 to 5."""
     growth = ra.percent_change(_deepening(data), QUARTERS_PER_YEAR).dropna()
-    rfooter = BOTH_SOURCE
+    rfooter = CAPITAL_SOURCE
     decade_average_plot(
         growth,
         title="Capital Deepening Growth with Decade Averages",
@@ -230,7 +159,7 @@ def deepening_decade_averages(data: ModellersData) -> None:
     )
 
 
-def capital_productivity(data: ModellersData) -> None:
+def capital_productivity(data: ProductivityData) -> None:
     """Chart output per unit of capital, the capital-output ratio, and the three productivity measures."""
     gdp, _ = data.used["gdp_cvm"]
     capital, _ = data.used["capital"]
@@ -238,7 +167,7 @@ def capital_productivity(data: ModellersData) -> None:
     y_norm = gdp / gdp.iloc[0] * PERCENT
     k_norm = capital / capital.iloc[0] * PERCENT
     l_norm = hours / hours.iloc[0] * PERCENT
-    rfooter = BOTH_SOURCE
+    rfooter = CAPITAL_SOURCE
 
     productivity = (y_norm / k_norm * PERCENT).dropna()
     productivity.name = "Capital Productivity (Y/K)"
@@ -326,7 +255,6 @@ def capital_productivity(data: ModellersData) -> None:
 
 # --- table of contents, in run order
 CHARTS = (
-    (capital_stock_comparison, ()),
     (capital_deepening, ()),
     (deepening_decade_averages, ()),
     (capital_productivity, ()),

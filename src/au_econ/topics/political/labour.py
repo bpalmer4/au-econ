@@ -1,7 +1,7 @@
 """Labour by Commonwealth government: unemployment, the wage share, real wages, and wages against prices.
 
 Unemployment is the long-run spliced monthly rate (see series.labour). The wage share is
-compensation of employees over total factor income (Modellers' Database). Real wages are
+compensation of employees over total factor income (National Accounts). Real wages are
 average non-farm compensation per employee, deflated by the HFCE deflator and by the CPI.
 The wage gaps compare the WPI (spliced over average earnings before 1997Q3) with
 individual CPI expenditure classes, term by term.
@@ -36,8 +36,6 @@ from au_econ.topics.political.common import (
     DEFLATOR_TABLE,
     INDEX_BASE_LINE,
     LFOOTER,
-    MODELLERS_CAT,
-    MODELLERS_TABLE,
 )
 
 # --- constants
@@ -47,9 +45,11 @@ FIRST_WAGE_EPOCH = 1  # the wage series starts 1971Q3, covering only 6 quarters 
 UR_SOURCE = "ABS: 1364.0.15.003, 6202.0; RBA: OP8"
 UR_LFOOTER = LFOOTER + "Seasonally adjusted. Pre-1978 quarterly data. Pre-1959 annual modelled from CES data. "
 
-WAGE_SHARE_SOURCE = "ABS: 1364.0.15.003"
+WAGE_SHARE_SOURCE = "ABS: 5206.0"
 WAGE_SHARE_LFOOTER = LFOOTER + "Seasonally adjusted. Compensation of employees as a share of total factor income. "
-WAGE_SHARE_DID = "Compensation of employees as a share of total factor income ;"
+INCOME_TABLE = "5206007_Income_From_GDP"
+COE_DID, TFI_DID = "Compensation of employees ;", "Total factor income ;"
+PERCENT = 100
 LONG_RUN_MEAN_LINE_COLOUR, LONG_RUN_MEAN_LINE_WIDTH = "darkgrey", 0.75
 
 WAGE_SOURCE = "ABS: 5206.0"
@@ -63,11 +63,10 @@ WAGE_CPI_SOURCE = "ABS: 5206.0, 6401.0"
 WAGE_CPI_LFOOTER = LFOOTER + "Non-farm compensation per employee. CPI deflated. "
 CAGR_NOTE = "Compound annual growth rate. "
 
-WPI_GAP_SOURCE = "ABS: 1364.0.15.003, 6345.0, 6401.0"
+WPI_GAP_SOURCE = "ABS: 5206.0, 6345.0, 6401.0"
 WPI_CAT, WPI_TABLE = "6345.0", "634501"
 WPI_DID = "Total hourly rates of pay excluding bonuses ;  Australia ;  Private and Public"
 CPI_CAT, CLASS_TABLE = "6401.0", "6401018"
-EARNINGS_DID = "Non-farm ; Average compensation per employee ;"
 WPI_GAP_ITEMS = ("Rents", "Child care", "Tobacco", "Beer", "Wine", "Spirits")
 WPI_GAP_LFOOTER = LFOOTER + "Wages less CPI class, over the term. Pre-1997Q3: average earnings. "
 
@@ -83,10 +82,13 @@ def _unemployment() -> Series:
 @cache
 def _wage_share() -> Series:
     """Fetch labour's share of total factor income, quarterly from 1959Q3 (cached; not for mutation)."""
-    data, meta = ra.read_abs_cat(MODELLERS_CAT, single_excel_only=MODELLERS_TABLE, verbose=False)
-    share = ra.select_one(data, meta, {MODELLERS_TABLE: mc.table, WAGE_SHARE_DID: mc.did}).dropna()
+    data, meta = get_table(INCOME_TABLE)
+    coe, tfi = ra.select(
+        [(data, meta, {INCOME_TABLE: mc.table, did: mc.did, SEAS_ADJ: mc.stype}) for did in (COE_DID, TFI_DID)]
+    )
+    share = (coe / tfi * PERCENT).dropna()
     if share.empty:
-        raise ValueError("No wage share series found in the Modellers' Database")
+        raise ValueError("No wage share: compensation of employees and total factor income do not overlap")
     return share.rename("Wage share")
 
 
@@ -150,17 +152,6 @@ def _wpi() -> Series:
         verbose=False,
     )
     return data[WPI_TABLE][series_id].dropna().rename("WPI")
-
-
-def _average_earnings() -> Series:
-    """Fetch Modellers' Database average non-farm compensation per employee, SA, from 1971Q3."""
-    data, meta = ra.read_abs_cat(MODELLERS_CAT, single_excel_only=MODELLERS_TABLE, verbose=False)
-    _table, series_id, _units = ra.find_abs_id(
-        meta,
-        {MODELLERS_TABLE: mc.table, EARNINGS_DID: mc.did, SEAS_ADJ: mc.stype},
-        verbose=False,
-    )
-    return data[MODELLERS_TABLE][series_id].dropna().rename("AENA")
 
 
 def _cpi_class(name: str) -> Series:
@@ -418,7 +409,7 @@ def wpi_gaps(govts: DataFrame) -> None:
     # Earnings are trimmed to that quarter so the rebase factor is a single chain-link at the
     # junction, not a mean ratio across the overlap, which would put a step into the Howard term.
     wpi = _wpi()
-    earnings = _average_earnings()
+    earnings = _nominal_wages()  # average non-farm compensation per employee, from 1971Q3
     wages, _report = ra.splice([wpi, earnings[earnings.index <= wpi.index[0]]], rebase=True)
     wages = wages.rename("Wages")
     print(f"Wages: {wages.index[0]} to {wages.index[-1]}")

@@ -25,9 +25,11 @@ from au_econ.charting.daily_prices import (
     single_charts,
     summarise,
 )
+from au_econ.charting.distributions import monthly_change_histogram
 from au_econ.charting.targets import ANNUAL_CPI_TARGET_RANGE
 from au_econ.charting.turning_points import turning_points_plot
 from au_econ.series.prices import get_cpi, get_monthly_cpi
+from au_econ.series.rates import get_aud_usd_monthly_average
 from au_econ.sources import fred
 
 # --- module contract
@@ -45,6 +47,7 @@ METALS = [
     ("HG=F", "Copper", "USD per pound"),
     ("TIO=F", "Iron Ore", "USD per tonne"),
 ]
+HISTOGRAM_TICKERS = ("HG=F", "GC=F", "TIO=F")  # copper, gold, iron ore: histograms of their monthly changes
 GRAINS = {"ZW=F": "Wheat", "ZC=F": "Corn"}
 SOFTS = [
     ("ZS=F", "Soybeans", "USD cents per bushel"),
@@ -61,6 +64,8 @@ BCOM_ETN = "DJP"  # iPath Bloomberg Commodity Index Total Return ETN
 IMF_ALL_COMMODITIES = "PALLFNFINDEXM"  # FRED: IMF global price index of all commodities, monthly, 2016 = 100
 IMF_START = "1992-01-01"
 SOURCE_IMF = "IMF: PCPS (via FRED)"  # IMF Primary Commodity Prices
+SOURCE_RBA_FX = "RBA: F11.1"  # AUD/USD, which converts the commodity ETN to Australian dollars
+BCOM_AUD = "AUD BCOM"  # the commodity ETN priced in Australian dollars; no "$", which matplotlib reads as maths
 MONTHS_IN_YEAR, QUARTERS_IN_YEAR = 12, 4
 PERCENT = 100
 COMMODITY_SCALE = 10  # divides commodity price growth onto the CPI scale (it swings about 10-14 times as much)
@@ -98,24 +103,35 @@ BREAKDOWN_LINE = {  # marks the first month the model's backtest error is no sma
 
 @dataclass(frozen=True)
 class FuturesData:
-    """Daily closes by Yahoo ticker; the monthly IMF commodity index; the quarterly and monthly SA CPI indexes."""
+    """Daily closes by Yahoo ticker, the monthly IMF commodity index, CPI and AUD/USD.
+
+    CPI is the quarterly and monthly SA indexes; AUD/USD is US dollars per Australian dollar, monthly average.
+    """
 
     closes: dict[str, pd.Series]
     imf_index: pd.Series
     cpi: pd.Series
     monthly_cpi: pd.Series
+    aud_usd: pd.Series
 
 
 # --- data
 def fetch() -> FuturesData:
-    """Fetch every futures close and the commodity ETN (their full histories), the IMF index and CPI."""
+    """Fetch every futures close and the commodity ETN (their full histories), the IMF index, CPI and AUD/USD."""
     tickers = [ticker for ticker, _, _ in METALS] + list(GRAINS) + [ticker for ticker, _, _ in SOFTS] + [BCOM_ETN]
     imf = fred.get_series(IMF_ALL_COMMODITIES, IMF_START)
     imf.index = pd.PeriodIndex(imf.index, freq="M")
     cpi, _, _ = get_cpi("headline_sa")
     monthly_cpi, _, _ = get_monthly_cpi()
+    aud_usd, _ = get_aud_usd_monthly_average()
+    if aud_usd.empty:
+        raise ValueError("no AUD/USD monthly averages")
     return FuturesData(
-        closes=fetch_closes(tickers, None), imf_index=imf.dropna(), cpi=cpi, monthly_cpi=monthly_cpi
+        closes=fetch_closes(tickers, None),
+        imf_index=imf.dropna(),
+        cpi=cpi,
+        monthly_cpi=monthly_cpi,
+        aud_usd=aud_usd,
     )
 
 
@@ -128,9 +144,19 @@ def _monthly_closes(etn: pd.Series) -> pd.Series:
     return etn.groupby(etn_index.asfreq("M")).mean()
 
 
-def _yoy_pair(etn: pd.Series, monthly_cpi: pd.Series) -> tuple[pd.Series, pd.Series]:
-    """Year-on-year growth of the commodity ETN (monthly average of daily closes) and of monthly CPI."""
-    commodity_yoy = ra.percent_change(_monthly_closes(etn), MONTHS_IN_YEAR).dropna()
+def _in_aud(usd_prices: pd.Series, aud_usd: pd.Series) -> pd.Series:
+    """Monthly US dollar prices in Australian dollars; AUD/USD is held at its last month beyond its data."""
+    if not isinstance(usd_prices.index, pd.PeriodIndex) or not isinstance(aud_usd.index, pd.PeriodIndex):
+        raise TypeError("expected monthly PeriodIndexes for the prices and AUD/USD")
+    rate = aud_usd.reindex(aud_usd.index.union(usd_prices.index)).ffill().reindex(usd_prices.index)
+    if rate.isna().any():
+        raise ValueError(f"no AUD/USD rate for {usd_prices.index[rate.isna()][0]}")
+    return usd_prices / rate
+
+
+def _yoy_pair(etn: pd.Series, monthly_cpi: pd.Series, aud_usd: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Year-on-year growth of the commodity ETN in Australian dollars (monthly average) and of monthly CPI."""
+    commodity_yoy = ra.percent_change(_in_aud(_monthly_closes(etn), aud_usd), MONTHS_IN_YEAR).dropna()
     cpi_yoy = ra.percent_change(monthly_cpi, MONTHS_IN_YEAR).dropna()
     return commodity_yoy, cpi_yoy
 
@@ -187,6 +213,18 @@ def _aligned(
 def metals(data: FuturesData) -> None:
     """Precious and base metals, and iron ore: one chart each."""
     single_charts(data.closes, METALS, recent_years=RECENT_YEARS, turning_points=True)
+
+
+def metal_histograms(data: FuturesData) -> None:
+    """Histograms of the monthly changes in each HISTOGRAM_TICKERS futures price, marking the latest month."""
+    names = {ticker: name for ticker, name, _ in METALS}
+    for ticker in HISTOGRAM_TICKERS:
+        monthly_change_histogram(
+            data.closes[ticker],
+            title=f"{names[ticker]} Futures Price",
+            lfooter_lead="Front-month futures. ",
+            rfooter=SOURCE_YAHOO,
+        )
 
 
 def grains(data: FuturesData) -> None:
@@ -290,11 +328,11 @@ def commodities_vs_cpi(data: FuturesData) -> None:
 
 
 def commodity_cpi_lags(data: FuturesData) -> None:
-    """Chart the correlation of BCOM growth, led 0 to 12 months, with Australian CPI growth."""
+    """Chart the correlation of BCOM growth in A$, led 0 to 12 months, with Australian CPI growth."""
     if BCOM_ETN not in data.closes:
         print(f"{BCOM_ETN}: no data, skipping")
         return
-    commodity_yoy, cpi_yoy = _yoy_pair(data.closes[BCOM_ETN], data.monthly_cpi)
+    commodity_yoy, cpi_yoy = _yoy_pair(data.closes[BCOM_ETN], data.monthly_cpi, data.aud_usd)
     overlap = pd.concat([commodity_yoy, cpi_yoy], axis=1).dropna().index
     print(f"{BCOM_ETN} vs CPI lagged correlations, {overlap[0]} to {overlap[-1]}:")
     # one line per period, for the YoY rates and for their monthly changes; each legend label is
@@ -321,7 +359,7 @@ def commodity_cpi_lags(data: FuturesData) -> None:
             pair = _aligned(commodity, cpi, lead, first, last)
             slope, intercept = np.polyfit(pair.iloc[:, 0], pair.iloc[:, 1], 1)
             name = (
-                f"{label}: {mark}CPI = {intercept:.2f} + {slope:.3f} {mark}BCOM(t-{lead}), "
+                f"{label}: {mark}CPI = {intercept:.2f} + {slope:.3f} {mark}{BCOM_AUD}(t-{lead}), "
                 f"$R^2$ {correlation.max() ** 2:.2f}, n={len(pair)}"
             )
             print(name, correlation.round(2).tolist())
@@ -342,19 +380,20 @@ def commodity_cpi_lags(data: FuturesData) -> None:
         rounding=2,
         y0=True,
         lfooter=(
-            f"Australia. Seasonally adjusted. YoY growth. {DIFFERENCED}: its monthly change. "
-            f"BCOM via {BCOM_ETN}; CPI interp. pre-2017. "
-            f"{overlap[0].strftime('%b %Y')} to {overlap[-1].strftime('%b %Y')}."
+            f"Australia. Seas adj. YoY growth. {DIFFERENCED}: monthly change. "
+            f"{BCOM_AUD} ({BCOM_ETN}); CPI interp. pre-2017. "
+            f"{overlap[0].year} to {overlap[-1].year}."
         ),
-        rfooter=f"ABS: 6401.0, 6484.0; {SOURCE_YAHOO}",
+        rfooter=f"ABS: 6401.0, 6484.0; {SOURCE_RBA_FX}; {SOURCE_YAHOO}",
     )
 
 
 def cpi_scenario(data: FuturesData) -> None:
-    """Chart CPI growth to SCENARIO_END if commodity prices hold at the latest close.
+    """Chart CPI growth to SCENARIO_END if commodity prices hold at the latest close, AUD/USD at its latest month.
 
     The path adds up the same-month first-difference model: the monthly change in CPI growth
-    on the monthly change in commodity growth. Its bands are quantiles of backtest errors from
+    on the monthly change in commodity growth, commodities priced in Australian dollars. Its
+    bands are quantiles of backtest errors from
     refitting at every month from BACKTEST_FROM and running forward on the commodity changes
     that happened: the model's error given the commodity path, not uncertainty about the path.
     """
@@ -366,7 +405,9 @@ def cpi_scenario(data: FuturesData) -> None:
     end = pd.Period(SCENARIO_END, freq="M")
     latest_close = float(etn.iloc[-1])
     held = pd.Series(latest_close, index=pd.period_range(monthly.index[-1], end, freq="M"))
-    commodity_yoy = ra.percent_change(pd.concat([monthly.iloc[:-1], held]), MONTHS_IN_YEAR).dropna()
+    in_aud = _in_aud(pd.concat([monthly.iloc[:-1], held]), data.aud_usd)
+    commodity_yoy = ra.percent_change(in_aud, MONTHS_IN_YEAR).dropna()
+    rate_month = data.aud_usd.index[-1]
     commodity_change = commodity_yoy.diff().dropna()
     cpi_yoy = ra.percent_change(data.monthly_cpi, MONTHS_IN_YEAR).dropna()
     cpi_change = cpi_yoy.diff().dropna()
@@ -380,7 +421,8 @@ def cpi_scenario(data: FuturesData) -> None:
     errors, no_change = _scenario_backtest(commodity_change, cpi_change, cpi_yoy, len(path))
 
     print(f"CPI scenario: {BCOM_ETN} held at {latest_close:.2f} (close of {etn.index[-1]}) from {held.index[0]}")
-    print(f"  fit: change in CPI YoY = {fit[0]:.3f} + {fit[1]:.3f} x change in BCOM YoY")
+    print(f"  AUD/USD held at {data.aud_usd.iloc[-1]:.4f} (average of {rate_month}) beyond {rate_month}")
+    print(f"  fit: change in CPI YoY = {fit[0]:.3f} + {fit[1]:.3f} x change in {BCOM_AUD} YoY")
     bands: dict[str, pd.DataFrame] = {}
     for label, ((lower, upper), _) in FORECAST_BANDS.items():
         offsets = pd.DataFrame(
@@ -400,7 +442,7 @@ def cpi_scenario(data: FuturesData) -> None:
             breakdown = month
         band = bands["80% band"].iloc[horizon]
         print(
-            f"  {month}: BCOM YoY {commodity_yoy.loc[month:month].iloc[0]:6.1f}  CPI {value:.2f}"
+            f"  {month}: {BCOM_AUD} YoY {commodity_yoy.loc[month:month].iloc[0]:6.1f}  CPI {value:.2f}"
             f"  80% {band['lower']:.2f} to {band['upper']:.2f}"
             f"  RMSE {model_rmse:.2f} vs no-change {still_rmse:.2f}, n={len(errors[horizon])}"
         )
@@ -410,8 +452,8 @@ def cpi_scenario(data: FuturesData) -> None:
     fitted_from = pd.concat([commodity_change, cpi_change], axis=1).dropna().index[0]
     scenario_label = (
         f"Scenario: CPI = {actual:.2f} + {fit[0]:.3f} {times} months ahead + {fit[1]:.3f} {times} "
-        f"(BCOM \N{MINUS SIGN} {commodity_yoy.loc[last:last].iloc[0]:.1f})\n"
-        f"CPI and BCOM as YoY %; fitted on monthly changes since {fitted_from.year}"
+        f"({BCOM_AUD} \N{MINUS SIGN} {commodity_yoy.loc[last:last].iloc[0]:.1f})\n"
+        f"CPI and {BCOM_AUD} as YoY %; fitted on monthly changes since {fitted_from.year}"
     )
     actual_color, scenario_color = get_color_list(2)
     ax = None
@@ -434,16 +476,17 @@ def cpi_scenario(data: FuturesData) -> None:
         axhspan=ANNUAL_CPI_TARGET_RANGE,
         axvline=None if breakdown is None else {"x": breakdown, **BREAKDOWN_LINE},
         lfooter=(
-            f"Australia. Seasonally adjusted. BCOM ({BCOM_ETN}) held at {etn.index[-1]} close. "
-            f"Bands: backtest errors given actual BCOM, from {BACKTEST_FROM[:4]}."
+            f"Australia. Seasonally adjusted. Bands: backtest errors given actual BCOM, from {BACKTEST_FROM[:4]}."
         ),
-        rfooter=f"ABS: 6401.0, 6484.0; {SOURCE_YAHOO}",
+        lheader=f"Held flat: BCOM ({BCOM_ETN}) at {etn.index[-1]} close; AUD/USD at {rate_month} average",
+        rfooter=f"ABS: 6401.0, 6484.0; {SOURCE_RBA_FX}; {SOURCE_YAHOO}",
     )
 
 
 # --- table of contents, in run order
 CHARTS = (
     (metals, ()),
+    (metal_histograms, ()),
     (grains, ()),
     (softs, ()),
     (commodity_index, ()),
