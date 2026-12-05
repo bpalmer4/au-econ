@@ -64,6 +64,7 @@ def country_group_charts(
     ylabel: str,
     rfooter: str,
     lfooter: str,
+    lheader: str = "",
     legend: bool | dict[str, Any] | None = None,
     axhspan: dict[str, Any] | None = None,
     axvspan: dict[str, Any] | None = None,
@@ -88,6 +89,7 @@ def country_group_charts(
             ylabel=ylabel,
             rfooter=rfooter,
             lfooter=lfooter,
+            lheader=lheader,
             legend=legend if legend is not None else len(present) > 1,
             axhspan=axhspan,  # None draws nothing
             axvspan=axvspan,
@@ -126,6 +128,7 @@ def range_chart(
     title: str,
     ylabel: str,
     rfooter: str,
+    lheader: str = "",
     axhspan: dict[str, Any] | None = None,
 ) -> None:
     """Vertical bars spanning each country's low to high, with markers at the first and last prints."""
@@ -176,5 +179,6 @@ def range_chart(
         title=title,
         ylabel=ylabel,
         rfooter=rfooter,
+        lheader=lheader,
         axhspan=axhspan,  # None draws nothing
     )

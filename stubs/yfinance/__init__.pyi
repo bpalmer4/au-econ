@@ -13,6 +13,11 @@ def download(
     progress: bool = ...,
 ) -> pd.DataFrame | None: ...
 
+class EquityQuery:
+    def __init__(self, operator: str, operand: list[object]) -> None: ...
+
+def screen(query: EquityQuery, **kwargs: object) -> dict[str, object]: ...  # sortField=, sortAsc=, size=
+
 class Ticker:
     info: dict[str, object]
     splits: pd.Series

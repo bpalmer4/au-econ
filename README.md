@@ -56,6 +56,7 @@ A one-off candle chart (red/green open-high-low-close bars) of any Yahoo Finance
 uv run tools/quote.py                      # defaults: NVDA, US market, 2 years, daily bars
 uv run tools/quote.py bhp ASX 6mo          # market sets the suffix: US, ASX, LSE, TSX, HK, TYO
 uv run tools/quote.py BTC-USD              # a symbol with a suffix or "=" is used as given
+uv run tools/quote.py BTC-USD US 2026-01-01  # a date in place of the period: the chart starts that day
 uv run tools/quote.py ANT US 2d 5m         # interval: 1m, 2m, 5m, 15m, 30m, 1h, 1d, 1wk
 uv run tools/quote.py NVDA US 6mo --ma     # moving averages: 50/200-day (daily), 10/40-week, 20-bar intraday
 uv run tools/quote.py NVDA US 1w 1h --ma=7 # your own windows, in bars
@@ -88,7 +89,36 @@ such as the offer price Yahoo shows before a new listing's first trade, are left
 chart (later flat bars, such as the ASX pre-close before the 16:10 closing auction, are kept);
 when that bar opens the series, the offer price is drawn as a dashed reference line and
 the footer adds the return on it. The
-chart is saved to `CHARTS/quote/` and its path printed.
+chart is saved to `CHARTS/quote/` and its path printed. A period other than 2y, an interval
+other than 1d, and each option add a tag to the file name (`...-34d.png`, `...-34d-1h.png`), so
+charts of one symbol over different spans or bar sizes sit side by side; rerunning the same
+command replaces its own chart.
+
+## ASX market map (`tools/market_map.py`)
+
+A map of the largest ASX companies: one tile each, its area proportional to the company's
+market cap, coloured by its move from red through grey to green, with the tiles filling the
+chart. The colour range is set from the map's own moves: full colour at the 90th percentile
+of their sizes (rounded up to 0.5%), so nine tiles in ten are shaded and only the largest
+moves are full red or green. The footer gives the range:
+
+```bash
+uv run tools/market_map.py              # the 200 largest, latest session: price against the open
+uv run tools/market_map.py 50           # the 50 largest
+uv run tools/market_map.py 1w           # past week: latest close against the last close before it
+uv run tools/market_map.py 2026-11-30   # since a day: against the last close before that day
+```
+
+A period takes the same forms as in `quote.py` (`5d`, `1w`, `3mo`, or a date). Its moves use
+closing prices not adjusted for dividends; a company with no close before the period is
+grey, marked n/a.
+
+The companies come from Yahoo Finance's screener, ranked by market cap. Overseas-listed
+companies quoted on the ASX through CDIs (Newmont, Glencore, ResMed and others) are left out,
+because Yahoo gives them their whole global market cap (GQG Partners, a CDI listed only on the
+ASX, stays in); so are listings with no market cap of their
+own (hybrid notes). Both are printed. The chart is saved to `CHARTS/market_map/` and its path
+printed.
 
 ## Checking data availability (`--check`)
 

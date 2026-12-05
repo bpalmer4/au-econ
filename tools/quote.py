@@ -8,7 +8,7 @@ Usage: uv run tools/quote.py [ticker] [market] [period] [interval] [--raw] [--ma
   ticker    Yahoo symbol, default NVDA; one already carrying a suffix (BHP.AX, AUDUSD=X), or an
             index (^AXJO), is used as is
   market    US, ASX, LSE, TSX, HK or TYO, default US; sets the exchange suffix
-  period    a number and a unit (d, w, mo, y), default 2y
+  period    a number and a unit (d, w, mo, y), default 2y; or the first day, e.g. 2026-01-01
   interval  Yahoo bar size (1m, 2m, 5m, 15m, 30m, 1h, 1d, 1wk), default 1d; Yahoo keeps 1m for
             about 8 days, 2m to 30m for 60 days and 1h for 730 days
   --raw     prices not adjusted for dividends (still adjusted for splits and capital changes
@@ -25,7 +25,6 @@ Usage: uv run tools/quote.py [ticker] [market] [period] [interval] [--raw] [--ma
 The chart is saved to CHARTS/quote/.
 """
 
-import re
 import sys
 from pathlib import Path
 
@@ -33,6 +32,7 @@ import matplotlib.pyplot as plt
 import mgplot as mg
 import pandas as pd
 import readabs as ra
+from periods import chart_start
 
 from au_econ.sources import yahoo
 
@@ -54,13 +54,6 @@ UP_COLOR, DOWN_COLOR = "#2ca02c", "#d62728"  # the candles' green and red, for t
 BASIS = {True: "Adjusted for dividends.", False: "Not adjusted for dividends."}  # by adjusted
 INDEX_TYPE, INDEX_UNIT = "INDEX", "Index points"  # Yahoo quoteType of an index, and its y-axis unit
 MARKET_SUFFIX = {"US": "", "ASX": ".AX", "LSE": ".L", "TSX": ".TO", "HK": ".HK", "TYO": ".T"}
-PERIOD_OFFSETS = {
-    "d": lambda n: pd.DateOffset(days=n),
-    "w": lambda n: pd.DateOffset(weeks=n),
-    "mo": lambda n: pd.DateOffset(months=n),
-    "y": lambda n: pd.DateOffset(years=n),
-}
-PERIOD_PATTERN = re.compile(r"(\d+)(d|w|mo|y)")
 PERIOD_FREQ = {  # Yahoo bar size: PeriodIndex frequency
     "1m": "min",
     "2m": "2min",
@@ -100,9 +93,7 @@ if market not in MARKET_SUFFIX:
     sys.exit(f"Unknown market {market}; use one of {', '.join(MARKET_SUFFIX)}")
 if interval not in PERIOD_FREQ:
     sys.exit(f"Unknown interval {interval}; use one of {', '.join(PERIOD_FREQ)}")
-match = PERIOD_PATTERN.fullmatch(period)
-if match is None:
-    sys.exit(f"Period {period} is not a number and a unit (d, w, mo, y), e.g. 6w")
+start, since = chart_start(period)
 symbol = ticker if "." in ticker or "=" in ticker or ticker.startswith("^") else ticker + MARKET_SUFFIX[market]
 if ma_option is None:
     windows: tuple[int, ...] = ()
@@ -115,7 +106,6 @@ else:
     windows = MA_DEFAULTS.get(interval, INTRADAY_MA)
 
 # --- fetch from early enough that the moving averages and MACD are settled at the chart's start
-start = pd.Timestamp.now() - PERIOD_OFFSETS[match.group(2)](int(match.group(1)))
 warmup_bars = max([*windows, *([MACD_WARMUP] if macd_wanted else []), 0])
 if interval == "1wk":
     warmup_days = 7 * warmup_bars + WARMUP_SPARE_DAYS
@@ -187,7 +177,8 @@ basis = f"{BASIS[adjusted]} " if paid else ""  # without a dividend, adjusted an
 first, last = float(close.iloc[0]), float(close.iloc[-1])
 first_trade = info.get("firstTradeDateMilliseconds")  # Unix ms; absent for some indices and FX pairs
 listed_in_chart = isinstance(first_trade, int) and pd.Timestamp(first_trade, unit="ms") > start
-span = f"since {local[0]:%d %b %Y}" if listed_in_chart else f"over {period}"  # a listing inside the chart
+# a listing inside the chart, or a start date, is named by its first day
+span = f"since {local[0]:%d %b %Y}" if listed_in_chart or since else f"over {period}"
 change = f"Change {span}: {last / first - 1:+.1%}."
 clock = f"{zone}. "
 lfooter = f"{INTERVAL_WORDS.get(interval, interval + ' bars')}. {clock}{basis}{change}"
@@ -212,9 +203,10 @@ finalise: mg.FinaliseKwargs = {
     "lfooter": lfooter,
     "rfooter": "Yahoo Finance",
     "legend": bool(windows),
-    # intraday, weekly, raw and indicator charts save beside the daily adjusted chart, not over it
+    # other periods, intraday, weekly, raw and indicator charts save beside the default chart, not over it
     "tag": "-".join(
         [
+            *([period] if period != DEFAULTS[2] else []),
             *([interval] if interval != "1d" else []),
             *([] if adjusted else ["raw"]),
             *(["ma"] if windows else []),

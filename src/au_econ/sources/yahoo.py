@@ -13,6 +13,14 @@ MONTH_CODES = "FGHJKMNQUVXZ"  # CME contract-month codes, January to December
 CURVE_PROBE_SLACK = 6  # extra months probed, to cover expired fronts
 RECENT_HISTORY = "5d"  # enough history to find a contract's latest close
 EARLIEST_START = "1970-01-02"  # before any Yahoo daily history; yfinance's default with no start is one month
+SCREEN_LIMIT = 250  # the most rows Yahoo's screener returns in one request
+SCREEN_FIELDS = {  # column: Yahoo screener field
+    "name": "shortName",
+    "cap": "marketCap",
+    "open": "regularMarketOpen",
+    "close": "regularMarketPrice",
+    "time": "regularMarketTime",
+}
 
 
 def get_history(ticker: str, start: str | None, interval: str = "1d", *, adjusted: bool = True) -> pd.DataFrame:
@@ -45,6 +53,24 @@ def get_close(ticker: str, start: str | None) -> pd.Series:
     return close.rename(ticker)
 
 
+def get_closes(tickers: list[str], start: str) -> pd.DataFrame:
+    """Return many tickers' daily closes from start (YYYY-MM-DD), one column each, in one download.
+
+    The closes are not adjusted for dividends (a stock's price falls on its ex-date), only for
+    splits. The index is the trading date; a ticker with no close on a date has NaN there.
+    """
+    raw = yf.download(tickers, start=start, interval="1d", auto_adjust=False, progress=False)
+    if raw is None or len(raw) == 0 or "Close" not in raw.columns.get_level_values(0):
+        raise ValueError(f"Yahoo Finance returned no closes for {len(tickers)} tickers from {start}")
+    closes = raw["Close"]
+    if not isinstance(closes, pd.DataFrame) or not isinstance(closes.index, pd.DatetimeIndex):
+        raise TypeError("Yahoo Finance: expected dated closes, one column per ticker")
+    missing = sorted(set(tickers) - set(closes.dropna(axis=1, how="all").columns))
+    if missing:
+        raise ValueError(f"Yahoo Finance: no closes for {', '.join(missing)} from {start}")
+    return closes[tickers]
+
+
 def _actions(ticker: str, kind: str) -> pd.Series:
     """Return one of a ticker's dated corporate-action series ("splits" or "dividends")."""
     actions = getattr(yf.Ticker(ticker), kind)
@@ -75,6 +101,39 @@ def get_dividends(ticker: str) -> pd.Series:
 def get_info(ticker: str) -> dict[str, object]:
     """Return Yahoo's description of a ticker: name, currency, exchange time zone and more."""
     return dict(yf.Ticker(ticker).info)
+
+
+def get_largest(exchange: str, count: int) -> pd.DataFrame:
+    """Return up to count of an exchange's largest equities by market cap, largest first, indexed by Yahoo symbol.
+
+    exchange is Yahoo's exchange code (e.g. "ASX"). Columns: name, Yahoo's short name for the
+    security (e.g. "NEWMONT CDI 1:1 [NEM]"); cap, the market cap at the latest price, in the
+    listing currency; open and close, the latest session's open and latest price; time, of
+    the latest price (UTC). Yahoo's screener ranks some listings with no market cap of their
+    own (hybrid notes, CDIs over a foreign fund) among the largest; they are dropped and named.
+    """
+    if not 0 < count <= SCREEN_LIMIT:
+        raise ValueError(f"Yahoo screener: count must be 1 to {SCREEN_LIMIT}, not {count}")
+    result = yf.screen(
+        yf.EquityQuery("eq", ["exchange", exchange]), sortField="intradaymarketcap", sortAsc=False, size=count
+    )
+    returned = result.get("quotes")
+    quotes = [quote for quote in returned if isinstance(quote, dict)] if isinstance(returned, list) else []
+    if not quotes:
+        raise ValueError(f"Yahoo screener: no {exchange} equities returned")
+    frame = pd.DataFrame(
+        [{column: quote.get(field) for column, field in SCREEN_FIELDS.items()} for quote in quotes],
+        index=pd.Index([quote.get("symbol") for quote in quotes], name="symbol"),
+    )
+    uncapped = frame.index[frame["cap"].isna()]
+    if len(uncapped):
+        print(f"Yahoo screener: no market cap, dropped: {', '.join(map(str, uncapped))}")
+        frame = frame.drop(uncapped)
+    gaps = frame.index[frame[["open", "close", "time"]].isna().any(axis=1)]
+    if len(gaps):
+        raise ValueError(f"Yahoo screener: missing prices for {', '.join(map(str, gaps))}")
+    frame["time"] = pd.to_datetime(frame["time"], unit="s", utc=True)
+    return frame
 
 
 def get_forward_curve(root: str, n_months: int) -> pd.DataFrame:
