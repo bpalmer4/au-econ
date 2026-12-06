@@ -7,6 +7,7 @@ Financial years ending 30 June.
 from typing import Any
 
 import mgplot as mg
+import pandas as pd
 import readabs as ra
 from readabs import metacol as mc
 
@@ -34,6 +35,18 @@ GROWTH_DIDS = (
 )
 PRODUCTIVITY_SELECTOR = {PRODUCTIVITY: mc.table, "Percent": mc.unit, "Quality|Capital": mc.did}  # 3 of 5 series
 BAR_WIDTH = 0.66
+FACTOR_INCOME = "5204046_Factor_Income_By_Industry"
+GVA_BY_INDUSTRY = "5204005_GVA_by_Industry"
+SURPLUS_AND_GVA = {  # {label: (table, description)}, current prices
+    "surplus": (FACTOR_INCOME, "ALL INDUSTRIES ;  Gross operating surplus and gross mixed income ;"),
+    "mining surplus": (FACTOR_INCOME, "Mining ;  Gross operating surplus and gross mixed income ;"),
+    "dwellings surplus": (FACTOR_INCOME, "Ownership of dwellings ;  Gross operating surplus ;"),
+    "gva": (GVA_BY_INDUSTRY, "All industries ;  Current prices ;"),
+    "mining gva": (GVA_BY_INDUSTRY, "Mining (B) ;  Current prices ;"),
+    "dwellings gva": (GVA_BY_INDUSTRY, "Ownership of dwellings ;  Current prices ;"),
+}
+MILLIONS = "$ Millions"
+PERCENT = 100
 
 
 # --- data
@@ -80,8 +93,56 @@ def ms_productivity(release: AbsRelease) -> None:
     mg.line_plot_finalise(data, tag="line", **common)
 
 
+def profit_share(release: AbsRelease) -> None:
+    """Chart gross operating surplus and mixed income as a share of GVA: all, excluding mining, and dwellings."""
+    parts = {}
+    for label, (table, did) in SURPLUS_AND_GVA.items():
+        _table, series_id, units = ra.find_abs_id(
+            release.meta, {table: mc.table, did: mc.did}, exact_match=True, verbose=False
+        )
+        if units != MILLIONS:
+            raise ValueError(f"Expected {MILLIONS} for {did}, got {units}")
+        series = release.data[table][series_id].dropna()
+        if series.empty:
+            raise ValueError(f"No data for {did}")
+        parts[label] = series
+    surplus, gva = parts["surplus"], parts["gva"]
+    ex_mining_surplus = surplus - parts["mining surplus"]
+    ex_mining_gva = gva - parts["mining gva"]
+    shares = (
+        pd.DataFrame(
+            {
+                "All industries": surplus / gva,
+                "Excluding mining": ex_mining_surplus / ex_mining_gva,
+                "Excluding mining and dwellings": (ex_mining_surplus - parts["dwellings surplus"])
+                / (ex_mining_gva - parts["dwellings gva"]),
+            }
+        )
+        .mul(PERCENT)
+        .dropna()
+    )
+    if shares.empty:
+        raise ValueError("No overlapping years for surplus and GVA")
+    mg.line_plot_finalise(
+        shares,
+        title="Gross Operating Surplus and Mixed Income: Share of GVA",
+        ylabel="Per cent of GVA",
+        xlabel=FINANCIAL_YEAR,
+        annotate=True,
+        rounding=1,
+        legend=True,
+        lheader="Each exclusion removes the sector from both surplus and GVA.",
+        rfooter=release.source,
+        lfooter=(
+            "Australia. Original series. Current prices. GVA = gross value added. "
+            "Mixed income is unincorporated business income. "
+        ),
+    )
+
+
 # --- table of contents, in run order
 CHARTS = (
     (headline_growth, ()),
     (ms_productivity, ()),
+    (profit_share, ()),
 )

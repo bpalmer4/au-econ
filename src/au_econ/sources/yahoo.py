@@ -17,7 +17,7 @@ SCREEN_LIMIT = 250  # the most rows Yahoo's screener returns in one request
 SCREEN_FIELDS = {  # column: Yahoo screener field
     "name": "shortName",
     "cap": "marketCap",
-    "open": "regularMarketOpen",
+    "previous": "regularMarketPreviousClose",
     "close": "regularMarketPrice",
     "time": "regularMarketTime",
 }
@@ -108,7 +108,7 @@ def get_largest(exchange: str, count: int) -> pd.DataFrame:
 
     exchange is Yahoo's exchange code (e.g. "ASX"). Columns: name, Yahoo's short name for the
     security (e.g. "NEWMONT CDI 1:1 [NEM]"); cap, the market cap at the latest price, in the
-    listing currency; open and close, the latest session's open and latest price; time, of
+    listing currency; previous and close, the close before the latest session and the latest price; time, of
     the latest price (UTC). Yahoo's screener ranks some listings with no market cap of their
     own (hybrid notes, CDIs over a foreign fund) among the largest; they are dropped and named.
     """
@@ -129,7 +129,7 @@ def get_largest(exchange: str, count: int) -> pd.DataFrame:
     if len(uncapped):
         print(f"Yahoo screener: no market cap, dropped: {', '.join(map(str, uncapped))}")
         frame = frame.drop(uncapped)
-    gaps = frame.index[frame[["open", "close", "time"]].isna().any(axis=1)]
+    gaps = frame.index[frame[["previous", "close", "time"]].isna().any(axis=1)]
     if len(gaps):
         raise ValueError(f"Yahoo screener: missing prices for {', '.join(map(str, gaps))}")
     frame["time"] = pd.to_datetime(frame["time"], unit="s", utc=True)

@@ -98,12 +98,13 @@ command replaces its own chart.
 
 A map of the largest ASX companies: one tile each, its area proportional to the company's
 market cap, coloured by its move from red through grey to green, with the tiles filling the
-chart. The colour range is set from the map's own moves: full colour at the 90th percentile
-of their sizes (rounded up to 0.5%), so nine tiles in ten are shaded and only the largest
-moves are full red or green. The footer gives the range:
+chart. The colour range is fixed for each horizon, so a shade means the same move on every
+map: full colour at the move nine in ten of the top 200's moves stayed within over
+2016-2026, rounded (session 3.5%, week 8%, month 15%, 3 months 30%, 6 months 45%, year 70%).
+A period takes the horizon nearest its number of trading sessions. The footer gives the range:
 
 ```bash
-uv run tools/market_map.py              # the 200 largest, latest session: price against the open
+uv run tools/market_map.py              # the 200 largest, latest session: price against the previous close
 uv run tools/market_map.py 50           # the 50 largest
 uv run tools/market_map.py 1w           # past week: latest close against the last close before it
 uv run tools/market_map.py 2026-11-30   # since a day: against the last close before that day

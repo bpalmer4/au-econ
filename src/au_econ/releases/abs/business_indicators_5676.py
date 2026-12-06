@@ -53,6 +53,11 @@ PROFITS_TABLE = "56760015"
 PROFITS_DID = (
     "Gross Operating Profits ;  Total (State) ;  Total (Industry) ;  Current Price ;  TOTAL (SCP_SCOPE) ;"
 )
+GOP_BY_INDUSTRY_TABLE = "56760011"
+GOP_BY_INDUSTRY_DID = "Gross Operating Profits ;  Total (State) ;  {} ;  Current Price ;  CORP ;"  # {} = industry
+ALL_INDUSTRIES, MINING, FINANCE = "Total (Industry)", "Mining", "Financial and insurance services"
+NA_INCOME = "5206007_Income_From_GDP"
+NA_FINANCIAL_GOS_DID = "Financial corporations ;  Gross operating surplus ;"  # 5676 covers few of them
 CURRENT_PRICE = "Current Price"
 INVENTORY_DID = "Inventories ;  Total (State) ;  Total (Industry) ;  Chain Volume Measures ;  TOTAL (SCP_SCOPE) ;"
 NA_INVENTORIES = "5206009_Changes_In_Inventories"
@@ -184,6 +189,52 @@ def profits_v_wages(release: AbsRelease) -> None:
         ylabel="Index",
         rfooter=release.source,
         lfooter=f"{SA_LFOOTER}Current prices. ",
+    )
+
+
+def profit_share(release: AbsRelease) -> None:
+    """Chart company profits (all, mining, the rest) and financial corporations' GOS as shares of nominal GDP."""
+    total, units = _selected(release, GOP_BY_INDUSTRY_TABLE, GOP_BY_INDUSTRY_DID.format(ALL_INDUSTRIES))
+    mining, mining_units = _selected(release, GOP_BY_INDUSTRY_TABLE, GOP_BY_INDUSTRY_DID.format(MINING))
+    finance, finance_units = _selected(release, GOP_BY_INDUSTRY_TABLE, GOP_BY_INDUSTRY_DID.format(FINANCE))
+    na_data, na_meta = get_table(NA_INCOME)
+    _table, financial_id, financial_units = ra.find_abs_id(
+        na_meta, {NA_FINANCIAL_GOS_DID: mc.did, SA: mc.stype}, exact_match=True, verbose=False
+    )
+    financial = na_data[NA_INCOME][financial_id].dropna()
+    gdp, gdp_units = get_gdp("CP", "SA")
+    if not units == mining_units == finance_units == financial_units == gdp_units:
+        raise ValueError(
+            f"Units differ: profits {units}, mining {mining_units}, finance {finance_units}, "
+            f"financial {financial_units}, GDP {gdp_units}"
+        )
+    shares = (
+        pd.DataFrame(
+            {
+                "All industries (finance from National Accounts)": total - finance + financial,
+                "Excluding mining and finance": total - mining - finance,
+                "Mining": mining,
+                "Financial corporations (National Accounts)": financial,
+            }
+        )
+        .div(gdp, axis=0)
+        .mul(PERCENT)
+        .dropna()
+    )
+    if shares.empty:
+        raise ValueError("No overlapping periods for company profits and nominal GDP")
+    multi_start(
+        shares,
+        function=line_plot_finalise,
+        starts=quarterly_plot_times,
+        title="Company Gross Operating Profits: Share of Nominal GDP",
+        ylabel="Per cent of nominal GDP",
+        annotate=True,
+        rounding=1,
+        lheader="Not covered: agriculture, public admin, education, health, unincorporated businesses.",
+        rheader="Finance from National Accounts (5676 finance removed).",
+        rfooter=WITH_GDP_SOURCE,
+        lfooter=f"{SA_LFOOTER}Current prices. Companies. ",
     )
 
 
@@ -331,6 +382,7 @@ def wage_growth(release: AbsRelease) -> None:
 CHARTS = (
     (headline, ()),
     (profits_v_wages, ()),
+    (profit_share, ()),
     (inventories, ()),
     (inventories_change_vs_na, ()),
     (inventories_change_bars, ()),

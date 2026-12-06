@@ -210,8 +210,9 @@ DWELLINGS_GFCF_DID = "Private ;  Gross fixed capital formation - Dwellings - Tot
 NFC_SURPLUS_DID = "Gross operating surplus ;"
 NFC_DEPRECIATION_DID = "Consumption of fixed capital ;"
 
-# labour share
+# labour and profit shares of GDP
 GDP_CP_DID = "Gross domestic product: Current prices ;"
+CORPORATE_GOS_DID = "Total corporations ;  Gross operating surplus ;"
 
 # nominal GDP and GDP per capita growth
 GDP_PER_CAPITA_CP_DID = "GDP per capita: Current prices ;"
@@ -895,8 +896,8 @@ def investment_to_earnings(release: AbsRelease) -> None:
     )
 
 
-def labour_share(release: AbsRelease) -> None:
-    """Compensation of employees as a share of published nominal GDP."""
+def _share_of_gdp(release: AbsRelease, *, did: str, name: str, title: str, note: str, pre_tag: str) -> None:
+    """Chart one Income from GDP series as a share of published nominal GDP."""
     _table, gdp_id, _units = ra.find_abs_id(
         release.meta,
         {KEY_AGGS: mc.table, SA: mc.stype, GDP_CP_DID: mc.did, MILLIONS: mc.unit},
@@ -904,28 +905,52 @@ def labour_share(release: AbsRelease) -> None:
         verbose=False,
     )
     gdp = release.data[KEY_AGGS][gdp_id].dropna()
-    _table, coe_id, _units = ra.find_abs_id(
+    _table, part_id, _units = ra.find_abs_id(
         release.meta,
-        {INCOME_FROM_GDP: mc.table, SA: mc.stype, COE_DID: mc.did},
+        {INCOME_FROM_GDP: mc.table, SA: mc.stype, did: mc.did},
         exact_match=True,
         verbose=False,
     )
-    coe = release.data[INCOME_FROM_GDP][coe_id].dropna()
-    share = (coe / gdp * PERCENT).dropna()
+    part = release.data[INCOME_FROM_GDP][part_id].dropna()
+    share = (part / gdp * PERCENT).dropna()
     if share.empty:
-        raise ValueError("No overlapping periods for COE and nominal GDP")
-    share.name = "COE share of GDP"
+        raise ValueError(f"No overlapping periods for {name} and nominal GDP")
+    share.name = f"{name} share of GDP"
     multi_start(
         share,
         function=line_plot_finalise,
         starts=quarterly_plot_times,
-        title="Compensation of Employees: Share of Nominal GDP",
+        title=title,
         ylabel="Per cent of nominal GDP",
         annotate=True,
         rounding=1,
         rfooter=release.source,
-        lfooter=f"{AUSTRALIA}{SA_NOTE}{CP_NOTE}{data_to(share)}",
+        lfooter=f"{AUSTRALIA}{SA_NOTE}{CP_NOTE}{note}{data_to(share)}",
+        pre_tag=pre_tag,
+    )
+
+
+def labour_share(release: AbsRelease) -> None:
+    """Compensation of employees as a share of published nominal GDP."""
+    _share_of_gdp(
+        release,
+        did=COE_DID,
+        name="COE",
+        title="Compensation of Employees: Share of Nominal GDP",
+        note="",
         pre_tag="coe-share-",
+    )
+
+
+def profit_share(release: AbsRelease) -> None:
+    """Corporate profits (total corporations' gross operating surplus) as a share of published nominal GDP."""
+    _share_of_gdp(
+        release,
+        did=CORPORATE_GOS_DID,
+        name="Profits",
+        title="Corporate Profits: Share of Nominal GDP",
+        note="Profits are total corporations' gross operating surplus. ",
+        pre_tag="profit-share-",
     )
 
 
@@ -949,4 +974,5 @@ CHARTS = (
     (market_sector_shares, ()),
     (investment_to_earnings, ()),
     (labour_share, ()),
+    (profit_share, ()),
 )
