@@ -6,8 +6,10 @@ expected short rate over the five years beginning five years from now, with the 
 removed by an affine model. Neither line is r*: the forward is a price, and trend per-capita
 growth plus the inflation target is the golden-rule statement of where a nominal neutral
 rate should sit. The AOFM series is re-estimated in full every month, so it is not a
-real-time series. The last chart is the AOFM's 10-year term premium, daily: the fitted yield
-less the risk-neutral yield.
+real-time series. Next is the AOFM's 10-year term premium, daily: the fitted yield
+less the risk-neutral yield. The last chart is a model estimate, not a proxy: the NY Fed's
+Holston-Laubach-Williams real r* for the US, Canada and the euro area, quarterly and
+one-sided (each quarter uses only data to that quarter).
 """
 
 # --- dependencies
@@ -55,22 +57,28 @@ RSTAR_NOTE = (
 )
 RSTAR_NOTE_XY = (0.02, 0.04)  # axes fractions: the empty bottom-left corner
 RSTAR_NOTE_FONTSIZE = "small"
+HLW_RSTAR = "Natural Rate (r*)"  # the measure's label in the NY Fed sheet
 NOTE_BOX = {"boxstyle": "round,pad=0.4", "facecolor": "white", "edgecolor": "darkgrey", "alpha": 0.8}
 
 
 @dataclass(frozen=True)
 class NeutralRateData:
-    """Daily risk-neutral yield curves (AOFM, NY Fed ACM); the monthly cash rate; quarterly real GDP per capita."""
+    """Fetched inputs to the neutral rate charts.
+
+    Daily risk-neutral yield curves (AOFM, NY Fed ACM); the monthly cash rate; quarterly real
+    GDP per capita; the quarterly NY Fed Holston-Laubach-Williams estimates.
+    """
 
     aofm: pd.DataFrame
     acm: pd.DataFrame
     cash_rate: pd.Series
     gdp_per_capita: pd.Series
+    hlw: pd.DataFrame
 
 
 # --- data
 def fetch() -> NeutralRateData:
-    """Fetch the two decompositions, the cash rate target and real GDP per capita."""
+    """Fetch the two decompositions, the cash rate target, real GDP per capita and the HLW estimates."""
     # real GDP per capita: quarterly, seasonally adjusted, chain volume measures
     release = fetch_release(ABS_NA_CAT, single_excel_only=ABS_NA_TABLE, verbose=False)
     _, series_id, _ = ra.find_abs_id(
@@ -85,6 +93,7 @@ def fetch() -> NeutralRateData:
         acm=nyfed.get_acm_daily(),
         cash_rate=get_cash_rate(),
         gdp_per_capita=gdp_per_capita,
+        hlw=nyfed.get_hlw(),
     )
 
 
@@ -247,9 +256,31 @@ def daily_lines(data: NeutralRateData) -> None:
         )
 
 
+def hlw_rstar(data: NeutralRateData) -> None:
+    """Chart the NY Fed's Holston-Laubach-Williams real r* for the US, Canada and the euro area."""
+    selected = data.hlw[HLW_RSTAR] if HLW_RSTAR in data.hlw.columns.get_level_values(0) else None
+    if not isinstance(selected, pd.DataFrame):
+        raise TypeError(f"The NY Fed HLW estimates have no {HLW_RSTAR!r} measure by economy")
+    rstar = selected.rename_axis(columns=None).dropna(how="all")
+    mg.line_plot_finalise(
+        rstar,
+        title="Natural Rate of Interest: Holston-Laubach-Williams Estimates",
+        ylabel="Per cent, real",
+        xlabel=None,
+        annotate=True,
+        rounding=1,
+        y0=True,
+        legend={"loc": "best", "fontsize": "small"},
+        rheader=data_to(rstar),
+        lfooter="Quarterly. One-sided estimates. ",
+        rfooter="NY Fed: HLW",
+    )
+
+
 # --- table of contents, in run order
 CHARTS = (
     (rstar_proxies, ()),
     (forward_comparison, ()),
     (daily_lines, ()),
+    (hlw_rstar, ()),
 )

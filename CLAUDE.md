@@ -29,6 +29,20 @@ charts; a `--charts` run clears nothing. API keys live in `KEYS/`, downloads are
 `docs/how-it-works.md` (explainer); keep them in step with any change to the runner or the
 conventions.
 
+**Before a run** that includes these modules (alone, in a topic, or `--all`), bring their
+hand-entered recent data up to date:
+- `nab-signal`: check NAB's latest monthly business survey, and add any month missing from
+  `NAB_HEADLINES` in `src/au_econ/topics/nab_signal.py` (business conditions, the whole number
+  NAB publishes). Each run checks `NAB_LONG_RUN_AVERAGE` against those months; report any
+  `ALERT:` line to me rather than changing the average.
+- `bis`: check the latest decisions of the RBA, Fed, ECB, Bank of England, Bank of Canada and
+  RBNZ. For a change the BIS feed does not yet show, set that country's entry in `ADJUSTMENTS`
+  in `src/au_econ/releases/bis/policy_rates.py` to (rate, effective day), on the BIS's basis:
+  the Fed is the midpoint of its target range, the ECB its deposit facility rate; the
+  effective day is the day after the decision (RBA, Fed, Bank of Canada, RBNZ), the same day
+  (Bank of England), or the following Wednesday (ECB). One entry per country. Report any
+  `Caution:` or `Adjustment ignored` line to me rather than deleting the entry.
+
 ## Development Setup
 - Python environment managed with uv (`uv sync`); virtual environment in `.venv/`.
 - Lint and type checks: `uv run ruff check`, `uv run ruff format`, `uv run mypy src/au_econ`.

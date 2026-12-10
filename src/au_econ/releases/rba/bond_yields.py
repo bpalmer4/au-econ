@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import mgplot as mg
 import pandas as pd
 import readabs as ra
+from mgplot.utilities import get_color_list
 from readabs import metacol as mc
 
 from au_econ.series.gdp import get_gdp
@@ -30,6 +31,8 @@ YIELDS_TITLE = "Capital Market Yields: Australian Government Bonds"
 RECENT_DAYS = -100  # the yield chart's window; the full-history version shared its file name and was overwritten
 inversion_starts = 0, -150
 INVERSION_PAIRS = ((2, 3), (2, 5), (2, 10))  # (shorter, longer) bond tenors in years
+STACKED_SINCE = pd.Period("2019-12-01", freq="D")  # the recent window of the stacked inversion chart
+STACK_LEGEND = {"loc": "upper left", "fontsize": "x-small"}
 BOND_TITLE_WORDS = "Australian|Commonwealth"
 BOND_TITLE_PREFIXES = ("Australian Government ", "Commonwealth Government ")
 
@@ -84,9 +87,22 @@ def fetch() -> BondData:
 
 
 # --- helpers
-def _daily_yields(data: BondData) -> pd.DataFrame:
-    """F2 government bond yields, one column per tenor (e.g. "10 year bond"), as numbers."""
+def _daily_history(data: BondData) -> pd.DataFrame:
+    """Daily F2 from 1995: the pre-2013 history joined to the current table, the current table winning."""
+    history, _ = data.tables["Z:F2-Daily-2013"]
+    current, _ = data.tables["F2"]
+    combined = pd.concat([history, current], axis=0)
+    return combined[~combined.index.duplicated(keep="last")].sort_index()  # history is blank on its overlap
+
+
+def _daily_yields(data: BondData, *, full_history: bool = False) -> pd.DataFrame:
+    """F2 government bond yields, one column per tenor (e.g. "10 year bond"), as numbers.
+
+    From 1995 when full_history, otherwise from 2013.
+    """
     frame, meta = data.tables["F2"]
+    if full_history:
+        frame = _daily_history(data)
     bonds = meta[meta.Title.str.contains(BOND_TITLE_WORDS) & meta.Title.str.contains("year")]
     labels = bonds.Title
     for prefix in BOND_TITLE_PREFIXES:
@@ -146,12 +162,52 @@ def yield_inversions(data: BondData) -> None:
         )
 
 
+def stacked_yield_inversions(data: BondData) -> None:
+    """Chart the 2-year yield's excess over each longer yield, where positive, as stacked bands.
+
+    Drawn twice: from 1995 (the full daily history) and since December 2019.
+    """
+    yields = _daily_yields(data, full_history=True)
+    inversions = (
+        pd.DataFrame(
+            {
+                f"{short}-year less {long}-year": yields[f"{short} year bond"] - yields[f"{long} year bond"]
+                for short, long in INVERSION_PAIRS
+            }
+        )
+        .clip(lower=0)
+        .dropna()
+    )
+    if inversions.empty:
+        raise ValueError("No daily yields to compute inversions from")
+    for since, tag in ((inversions.index[0], "full"), (STACKED_SINCE, "since-2019-12")):
+        frame = inversions[inversions.index >= since]
+        ax = None
+        cumulative = pd.Series(0.0, index=frame.index)
+        for column, color in zip(frame.columns, get_color_list(len(frame.columns)), strict=True):
+            band = pd.DataFrame({"lower": cumulative, "upper": cumulative + frame[column]})
+            ax = mg.fill_between_plot(band, ax=ax, color=color, alpha=1.0, label=column)
+            cumulative = cumulative + frame[column]
+        if ax is None:
+            raise ValueError("Nothing to stack")
+        mg.finalise_plot(
+            ax,
+            title="Bond Yield Inversions: Stacked",
+            ylabel="Percentage points",
+            rfooter=f"{SOURCE} F2",
+            lfooter=(
+                "Australia. Government bonds. Each band counted only when positive. "
+                f"Data up to {frame.index[-1]}. "
+            ),
+            legend=STACK_LEGEND,
+            pre_tag="f2-",
+            tag=tag,
+        )
+
+
 def long_run_ten_year(data: BondData) -> None:
     """Chart the daily 10-year yield since 1995, joining the pre-2013 history to the current table."""
-    history, _ = data.tables["Z:F2-Daily-2013"]
-    current, _ = data.tables["F2"]
-    combined = pd.concat([history, current], axis=0)
-    combined = combined[~combined.index.duplicated(keep="last")].sort_index()  # history is blank on its overlap
+    combined = _daily_history(data)
     ten_year = pd.to_numeric(combined[TEN_YEAR_DAILY], errors="coerce")
     mg.line_plot_finalise(
         ten_year,
@@ -245,6 +301,7 @@ def gdp_growth_vs_bond_yield(data: BondData) -> None:
 CHARTS = (
     (yield_curve, ()),
     (yield_inversions, ()),
+    (stacked_yield_inversions, ()),
     (long_run_ten_year, ()),
     (term_spread, ()),
     (gdp_growth_vs_bond_yield, ()),

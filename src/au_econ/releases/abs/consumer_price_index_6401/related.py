@@ -29,6 +29,7 @@ from au_econ.releases.abs.consumer_price_index_6401.measures import (
     to_monthly,
 )
 from au_econ.series.labour import get_unemployment_rate
+from au_econ.series.prices import get_monthly_cpi
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -232,6 +233,7 @@ MISERY_FROM = pd.Period("1959Q3", freq="Q").asfreq("M", how="start")
 STAGFLATION_WINDOW, STAGFLATION_MIN_PERIODS = 120, 12  # months, for the 10-year unemployment minimum
 STAGFLATION_INFLATION, STAGFLATION_UR_MULTIPLE, STAGFLATION_MIN_RUN = 5.0, 1.75, 12
 MISERY_RECENT = 121  # months
+QTR_END_TO_MID = 1  # months from the last month of a quarter back to its middle month
 
 # CPI, rents, wages and household income rebased
 REBASE_QUARTERS = (pd.Period("2018Q4", freq="Q"), pd.Period("2020Q4", freq="Q"))
@@ -635,9 +637,15 @@ def misery_index(release: AbsRelease) -> None:
     """Unemployment plus CPI inflation since 1959, with periods of stagflation shaded."""
     # the survey's monthly rate, over the Modellers' Database quarterly rate before 1978
     unemployment, _units, _stype = get_unemployment_rate()
-    frame = pd.DataFrame(
-        {"Unemployment rate": unemployment, "CPI inflation (annual)": ra.qtly_to_monthly(long_headline(release))}
-    )
+    # CPI inflation: annual growth of the spliced monthly CPI, over the long quarterly headline
+    # placed on each quarter's middle month and interpolated; rates, so no rebasing
+    monthly_cpi, _units, _stype = get_monthly_cpi()
+    monthly_inflation = ra.percent_change(monthly_cpi, MONTHS_PER_YEAR).dropna()
+    quarterly_inflation = ra.qtly_to_monthly(long_headline(release), interpolate=True)
+    quarterly_inflation.index = quarterly_inflation.index - QTR_END_TO_MID
+    inflation, report = ra.splice([monthly_inflation, quarterly_inflation], rebase=False)
+    print(f"Misery index CPI inflation splice:\n{report.to_string()}")
+    frame = pd.DataFrame({"Unemployment rate": unemployment, "CPI inflation (annual)": inflation})
     frame["Misery index"] = frame["Unemployment rate"] + frame["CPI inflation (annual)"]
     frame = frame.loc[frame.index >= MISERY_FROM]
 
@@ -675,7 +683,7 @@ def misery_index(release: AbsRelease) -> None:
         "annotate": True,
         "rounding": ENDPOINT_ROUNDING,
         "legend": {"loc": "best", "fontsize": "small"},
-        "lfooter": f"{AUSTRALIA}UR seas adj, CPI orig. "
+        "lfooter": f"{AUSTRALIA}Seas adj (CPI orig pre-{monthly_inflation.index[0].year}). "
         f"Stagflation: inflation ≥ 5% & UR ≥ 1.75× 10-yr min, 12+ mo. {data_to(frame)}",
         "rfooter": "ABS: 1364.0.15.003, 6202.0, 6401.0",
         "y0": True,

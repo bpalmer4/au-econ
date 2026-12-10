@@ -70,9 +70,9 @@ DAILY = {  # country label: BIS code, for the daily charts
 # the BIS data already reaches the effective day; older entries are ignored and can be deleted.
 ADJUSTMENT_EXPIRY_DAYS = 42  # six weeks: the longest BIS reporting lag seen
 ADJUSTMENTS = {
-    "Australia": (4.85, pd.Period("2026-11-04", freq="D")),  # RBA decision 3 Nov 2026
-    "Canada": (2.50, pd.Period("2026-10-29", freq="D")),  # Bank of Canada decision 28 Oct 2026
-    "United Kingdom": (4.00, pd.Period("2026-11-05", freq="D")),  # Bank of England decision 5 Nov 2026
+    "New Zealand": (3.00, pd.Period("2026-12-10", freq="D")),  # RBNZ decision 9 Dec 2026
+    "Canada": (2.75, pd.Period("2026-12-10", freq="D")),  # Bank of Canada decision 9 Dec 2026
+    "United States": (4.125, pd.Period("2026-12-10", freq="D")),  # Fed decision 9 Dec 2026, midpoint of 4.00-4.25
 }
 
 COMPARABLE = ["Australia", "Canada", "Euro Area", "New Zealand", "United Kingdom", "United States"]

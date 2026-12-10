@@ -8,9 +8,19 @@ period, and out of sample on an expanding window. The model fitted from 2008 for
 employment-to-population ratio from the latest LFS month, and gives the NAB level that holds
 it steady. Any row reaching into 2020-2021 is left out of every fit.
 
-The NAB survey is published days before the RBA adds it to H3: put the new month in
-MANUAL_READINGS until H3 carries it. NAB also usually comes out before the LFS for the same
-month; the forecast then uses the latest three NAB months with the latest LFS month.
+Every chart is on NAB's headline scale, the net balance NAB publishes. RBA H3 does not carry
+the headline: its series is NAB business conditions as a deviation from NAB's long-run
+average (seasonally adjusted, percentage points). fetch() adds NAB_LONG_RUN_AVERAGE back to
+turn it into the headline. NAB's average is not published with H3; it is worked out from
+months that have both the H3 figure and NAB's headline. NAB rounds its headline to whole
+numbers, so each such month only places the average within one point; the months together
+narrow it to the value used. Each run, fetch() checks it against every month in
+NAB_HEADLINES that H3 also carries, and prints an alert for any month it does not reproduce.
+
+The NAB survey is published days before the RBA adds it to H3: add the new month to
+NAB_HEADLINES, and leave it there once H3 carries it, to keep the check going. NAB also
+usually comes out before the LFS for the same month; the forecast then uses the latest three
+NAB months with the latest LFS month.
 """
 
 # --- dependencies
@@ -34,9 +44,15 @@ TOPICS = ("business", "jobs")
 TITLE = "NAB Labour Signal"
 
 # --- constants
-# Months NAB has published that RBA H3 does not yet carry, e.g. {"2026-11": -3.1}.
-# H3 wins where both have a month; a reading H3 has caught up with is reported for deletion.
-MANUAL_READINGS: dict[str, float] = {"2026-11": -14.0}
+# NAB business conditions as NAB publishes them (whole numbers), by month; add each new month.
+# Months RBA H3 does not yet carry are appended to the series. Months it does carry are kept:
+# each run checks NAB_LONG_RUN_AVERAGE against them.
+NAB_HEADLINES: dict[str, float] = {"2026-07": 4, "2026-08": -1, "2026-10": -2, "2026-11": -11}
+HEADLINE_ROUNDING = 0.5  # NAB rounds its headline to whole numbers
+
+# Added to RBA H3 (deviation from NAB's long-run average) to give NAB's headline; see the docstring.
+# H3 + 3.2, rounded, reproduces each month in NAB_HEADLINES that H3 carries.
+NAB_LONG_RUN_AVERAGE = 3.2
 
 RBA_TABLE = "H3"
 RBA_IDS = {"NAB business conditions": "GICNBC"}
@@ -72,7 +88,7 @@ class NabSignalData:
     """Monthly NAB business conditions (with any manual readings) and the monthly LFS measures."""
 
     nab: pd.Series
-    manual: tuple[str, ...]  # months taken from MANUAL_READINGS
+    manual: tuple[str, ...]  # months taken from NAB_HEADLINES
     levels: dict[str, pd.Series]  # MEASURES key: seasonally adjusted monthly series
 
 
@@ -80,20 +96,33 @@ class NabSignalData:
 def fetch() -> NabSignalData:
     """Fetch NAB business conditions from RBA H3, append manual readings, and fetch the LFS measures."""
     h3, _meta = rba.get_table(RBA_TABLE)
-    nab = pd.to_numeric(h3[RBA_IDS["NAB business conditions"]], errors="coerce").dropna()
-    if nab.empty or not isinstance(nab.index, pd.PeriodIndex):
+    deviation = pd.to_numeric(h3[RBA_IDS["NAB business conditions"]], errors="coerce").dropna()
+    if deviation.empty or not isinstance(deviation.index, pd.PeriodIndex):
         raise ValueError("RBA H3: no monthly NAB business conditions")
-    manual = {pd.Period(month, freq="M"): value for month, value in MANUAL_READINGS.items()}
-    stale = sorted(str(month) for month in manual if month in nab.index)
-    if stale:
-        print(f"NAB readings now in RBA H3; remove them from MANUAL_READINGS: {', '.join(stale)}")
-    added = dict(sorted((month, value) for month, value in manual.items() if month not in nab.index))
-    if added:
-        months = pd.PeriodIndex(list(added), freq="M")
+    nab = deviation + NAB_LONG_RUN_AVERAGE
+    headlines = pd.Series(
+        list(NAB_HEADLINES.values()), index=pd.PeriodIndex(list(NAB_HEADLINES), freq="M"), dtype=float
+    ).sort_index()
+    in_h3 = headlines.index.isin(deviation.index)
+    checked = headlines[in_h3]
+    h3_values = deviation.reindex(checked.index)
+    failed = (checked - h3_values - NAB_LONG_RUN_AVERAGE).abs() > HEADLINE_ROUNDING
+    for month, headline, h3_value in zip(checked.index[failed], checked[failed], h3_values[failed], strict=True):
+        print(
+            f"ALERT: NAB's long-run average may have changed. {month}: NAB {headline:+.0f},"
+            f" RBA H3 {h3_value:+.2f}, so the average is {headline - h3_value:.2f}"
+            f" +/- {HEADLINE_ROUNDING}; NAB_LONG_RUN_AVERAGE is {NAB_LONG_RUN_AVERAGE}."
+            " (Or the RBA has revised H3.)"
+        )
+    if len(checked) and not failed.any():
+        print(f"NAB_LONG_RUN_AVERAGE {NAB_LONG_RUN_AVERAGE} matches NAB's headline in {len(checked)} months")
+    added = headlines[~in_h3]
+    if len(added):
+        months = added.index
         if not months.equals(pd.period_range(nab.index[-1] + 1, periods=len(months), freq="M")):
-            raise ValueError(f"MANUAL_READINGS must continue on from H3's last month, {nab.index[-1]}")
-        nab = pd.concat([nab, pd.Series(list(added.values()), index=months)])
-        print(f"NAB readings from MANUAL_READINGS: {', '.join(str(month) for month in months)}")
+            raise ValueError(f"NAB_HEADLINES months after H3 must follow H3's last month, {nab.index[-1]}")
+        nab = pd.concat([nab, added])
+        print(f"NAB readings from NAB_HEADLINES: {', '.join(str(month) for month in months)}")
     print(f"NAB business conditions, latest: {nab.index[-1]} {nab.iloc[-1]:+.1f}")
 
     data, meta = ra.read_abs_cat(LFS_CATALOGUE, single_excel_only=LFS_TABLE, verbose=False)
@@ -103,7 +132,9 @@ def fetch() -> NabSignalData:
         if series.empty:
             raise ValueError(f"{LFS_CATALOGUE}: no data for {did}")
         levels[key] = series
-    return NabSignalData(nab=nab.rename("NAB business conditions"), manual=tuple(map(str, added)), levels=levels)
+    return NabSignalData(
+        nab=nab.rename("NAB business conditions"), manual=tuple(map(str, added.index)), levels=levels
+    )
 
 
 # --- helpers
@@ -182,6 +213,20 @@ def _report(frame: pd.DataFrame, label: str, horizon: int) -> None:
 
 
 # --- charts
+def nab_conditions(data: NabSignalData) -> None:
+    """Chart monthly NAB business conditions."""
+    line_plot_finalise(
+        data.nab,
+        title="NAB Business Conditions",
+        ylabel="Net balance",
+        annotate=True,
+        rounding=0,
+        y0=True,
+        lfooter=f"Australia. Seas adj. {NAB_NOTE}{_manual_note(data)}{data_to(data.nab)}",
+        rfooter=f"RBA: {RBA_TABLE}",
+    )
+
+
 def nab_scatter(data: NabSignalData) -> None:
     """Chart NAB business conditions against the next six months' change in each labour measure, by period."""
     nab = _averaged(data.nab)
@@ -303,6 +348,7 @@ def nab_steady_level(data: NabSignalData) -> None:
 
 # --- table of contents, in run order
 CHARTS = (
+    (nab_conditions, ()),
     (nab_scatter, ()),
     (nab_forecast, ()),
     (nab_steady_level, ()),
