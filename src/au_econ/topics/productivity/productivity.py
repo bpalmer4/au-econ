@@ -43,6 +43,10 @@ PRODUCTIVITY_DIDS = {
 EMA_SPAN = 20  # quarters
 RECENT_QUARTERS = 60
 MOVING_AVERAGE_QUARTERS = 40  # ten years
+TREND_YEARS_SHORT = 5
+TREND_YEARS_LONG = 10
+COVID_EXCLUDED = ("2020Q1", "2023Q4")  # YoY quarters distorted by the COVID swing in the level
+COVID_SHADE = {"color": "goldenrod", "alpha": 0.3, "label": "COVID (excluded from means)"}
 INDUSTRY_GVA = "5206006_Industry_GVA"
 LABOUR_ACCOUNT = "6150.0.55.003"
 HOURS_DID = "Labour Account hours actually worked in all jobs"
@@ -387,6 +391,41 @@ def productivity_moving_average(data: ProductivityData) -> None:
     )
 
 
+def productivity_trends(data: ProductivityData) -> None:
+    """Chart labour productivity growth with its trailing 5- and 10-year means, COVID quarters excluded."""
+    growth = _labour_growth(data)
+    start, end = (pd.Period(quarter, freq="Q-DEC") for quarter in COVID_EXCLUDED)
+    ex_covid = growth.where((growth.index < start) | (growth.index > end))
+    lines = {"Annual growth (YoY)": growth}
+    for years in (TREND_YEARS_SHORT, TREND_YEARS_LONG):
+        window = years * QUARTERS_PER_YEAR
+        lines[f"{years}-year mean, ex-COVID"] = ex_covid.rolling(window, min_periods=1).mean().iloc[window - 1 :]
+    line_plot_finalise(
+        pd.DataFrame(lines),
+        title="Labour Productivity Growth: 5- and 10-Year Means",
+        ylabel="Per cent per year",
+        width=[1, 2, 2],
+        annotate=[False, True, True],
+        dropna=False,
+        axvspan={
+            **COVID_SHADE,
+            "xmin": start,
+            "xmax": end,
+        },
+        rounding=2,
+        y0=True,
+        legend=LEGEND,
+        rfooter=data.source,
+        lheader="Means use only non-COVID quarters: the 5-year mean rests on few quarters in 2024-25.",
+        lfooter=(
+            f"{SA_CVM}GDP per hour worked. Means exclude {COVID_EXCLUDED[0]} to {COVID_EXCLUDED[1]}. "
+            f"{data_to(growth)}"
+        ),
+        pre_tag="labour-productivity-",
+        tag="trends",
+    )
+
+
 def industry_productivity(data: ProductivityData) -> None:
     """Chart real GVA per hour worked, indexed and Henderson-smoothed, for each market-sector industry."""
     hours_data, hours_meta = ra.read_abs_cat(LABOUR_ACCOUNT, verbose=False)
@@ -443,5 +482,6 @@ CHARTS = (
     (gdp_decomposition, ()),
     (productivity_decade_averages, ()),
     (productivity_moving_average, ()),
+    (productivity_trends, ()),
     (industry_productivity, ()),
 )
