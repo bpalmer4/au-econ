@@ -1,6 +1,7 @@
 """Annual headline and core consumer price inflation across OECD members and partners.
 
-Recent ranges, world context and country groups, for each measure; and the core price level
+Recent ranges, world context, country groups, and Australia, the United States and Germany
+since 1980, for each measure; and the core price level
 since each of December 2019 and June 2022, in world context and for the Anglosphere.
 """
 
@@ -40,6 +41,8 @@ MONTHLY_DATAFLOW = DATAFLOWS[1]  # has Australia's monthly CPI; COICOP 2018 stil
 AUSTRALIA = "Australia"
 NEW_ZEALAND = "New Zealand"  # still reports quarterly
 START = "2019-05"
+LONG_RUN_START = "1980-01"
+LONG_RUN = ("Australia", "United States", "Germany")  # the long-run chart's countries, in legend order
 BASES = (pd.Period("2019-12", freq="M"), pd.Period("2022-06", freq="M"))  # index levels charted from 100 here
 BASE_FORMAT = "%b %Y"
 ANGLOSPHERE = "anglosphere"  # the COUNTRY_GROUPS group for the six-nation index chart
@@ -72,10 +75,11 @@ class Inflation:
 
     tables: tuple[tuple[Measure, pd.DataFrame], ...]  # annual inflation (per cent), for each measure
     core_index: pd.DataFrame  # core price level, as published (2015 = 100)
+    long_run: tuple[tuple[Measure, pd.DataFrame], ...]  # annual inflation from LONG_RUN_START, LONG_RUN only
 
 
-def _fetch_table(code: str, *, level: bool) -> pd.DataFrame:
-    """Return one CPI series for each country: annual growth, or the index level if level.
+def _fetch_table(code: str, *, level: bool, start: str = START) -> pd.DataFrame:
+    """Return one CPI series for each country from start: annual growth, or the index level if level.
 
     Quarterly reporters sit at the quarter end. Australia's monthly CPI is spliced over its
     quarterly history; for an index level the history is rescaled to the monthly series, since
@@ -85,7 +89,7 @@ def _fetch_table(code: str, *, level: bool) -> pd.DataFrame:
     combined: pd.DataFrame | None = None
     for dataflow in DATAFLOWS:
         for freq in FREQUENCIES:
-            table = oecd.get_table(dataflow, KEY.format(area="", freq=freq, code=code, **series), START)
+            table = oecd.get_table(dataflow, KEY.format(area="", freq=freq, code=code, **series), start)
             table.index = pd.PeriodIndex(table.index, freq="M")
             if freq == "Q":
                 table = oecd.quarterly_to_monthly(table)
@@ -99,7 +103,7 @@ def _fetch_table(code: str, *, level: bool) -> pd.DataFrame:
     aus, nzl = oecd.COUNTRIES[AUSTRALIA], oecd.COUNTRIES[NEW_ZEALAND]
     combined[[aus, nzl]] = combined[[aus, nzl]].shift(1)
 
-    monthly = oecd.get_table(MONTHLY_DATAFLOW, KEY.format(area=aus, freq="M", code=code, **series), START)
+    monthly = oecd.get_table(MONTHLY_DATAFLOW, KEY.format(area=aus, freq="M", code=code, **series), start)
     monthly.index = pd.PeriodIndex(monthly.index, freq="M")
     spliced, report = ra.splice([monthly[aus], combined[aus].dropna()], rebase=level)
     combined[aus] = spliced.reindex(combined.index)
@@ -121,7 +125,14 @@ def fetch() -> Inflation:
     for base in BASES:
         if pd.isna(core_index[AUSTRALIA].get(base)):
             raise ValueError(f"OECD core index: no {AUSTRALIA} value at {base}")
-    return Inflation(tuple(tables), core_index)
+    long_run = []
+    for measure in MEASURES:
+        print(f"\n{measure.name} inflation from {LONG_RUN_START}")
+        table = _fetch_table(measure.code, level=False, start=LONG_RUN_START)[list(LONG_RUN)]
+        if table.dropna(how="all").empty or str(table.first_valid_index()) != LONG_RUN_START:
+            raise ValueError(f"OECD {measure.name} inflation: no data at {LONG_RUN_START}")
+        long_run.append((measure, table))
+    return Inflation(tuple(tables), core_index, tuple(long_run))
 
 
 # --- charts
@@ -223,11 +234,31 @@ def inflation_groups(inflation: Inflation) -> None:
         )
 
 
+def inflation_long_run(inflation: Inflation) -> None:
+    """Annual inflation in Australia, the United States and Germany since 1980, for each measure."""
+    for measure, data in inflation.long_run:
+        line_plot_finalise(
+            data,
+            annotate=True,
+            rounding=1,
+            title=f"Annual {measure.name} Inflation: {', '.join(LONG_RUN[:-1])} and {LONG_RUN[-1]}",
+            ylabel="Per cent per year",
+            xlabel=None,
+            axhspan=TARGET,
+            y0=True,
+            lheader=measure.lheader,
+            lfooter="Original series. Germany is West Germany before 1991.",
+            rfooter=SOURCE,
+            legend={"loc": "best", "fontsize": "small"},
+        )
+
+
 # --- table of contents, in run order
 CHARTS = (
     (inflation_ranges, ()),
     (inflation_world, ()),
     (inflation_groups, ()),
+    (inflation_long_run, ()),
     (core_index_world, ()),
     (core_index_anglosphere, ()),
 )
