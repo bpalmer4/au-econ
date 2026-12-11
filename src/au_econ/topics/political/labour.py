@@ -121,6 +121,8 @@ def _real_wages() -> Series:
     deflator = data[DEFLATOR_TABLE][series_id].dropna()
     deflator = deflator / deflator.iloc[-1]  # rebase to the latest quarter
     real = (nominal / deflator).dropna()
+    if not isinstance(real, Series):
+        raise TypeError("Expected a Series")
     if real.empty:
         raise ValueError("No overlap between compensation per employee and the deflator")
     print(f"Real wages: {real.index[0]} to {real.index[-1]}")
@@ -138,6 +140,8 @@ def _real_wages_cpi() -> Series:
     price_index, _units, _stype = get_cpi("headline")
     deflator = price_index / price_index.iloc[-1]  # rebase to the latest quarter
     real = (nominal / deflator).dropna()
+    if not isinstance(real, Series):
+        raise TypeError("Expected a Series")
     if real.empty:
         raise ValueError("No overlap between compensation per employee and the CPI")
     return real.rename("Real compensation per employee (CPI deflated)")
@@ -168,7 +172,10 @@ def _cpi_class(name: str) -> Series:
     )
     if rows.empty:
         raise ValueError(f"No CPI class series found for {name!r}")
-    return data[CLASS_TABLE][rows[mc.id].iloc[0]].dropna().rename(name)
+    series = data[CLASS_TABLE][rows[mc.id].iloc[0]].dropna().rename(name)
+    if not isinstance(series, Series):
+        raise TypeError("Expected a Series")
+    return series
 
 
 # --- helpers

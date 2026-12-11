@@ -8,8 +8,9 @@ contributes growth, not level: the splice rebases it onto the published index.
 
 get_productivity_trend() is trend growth in that index with the COVID swing taken out:
 composition lifted GDP per hour in 2020-22 (low-paid hours went first) and took it back.
-The log index is joined by a straight line from 2019Q4 to 2023Q1, the two quarters at
-which it stood at the same level; the trend is then the compound annual growth rate in the
+The log index is joined by a straight line from 2019Q4 to 2023Q4, either side of the
+whole swing (rise, peak, and the fall to a 2023Q2 trough), where it stood at about the
+same level; the trend is then the compound annual growth rate in the
 annual-average level over a trailing window. Trailing, so a published value never revises (unlike a
 Henderson or HP trend at the sample end); annual averages, so quarterly noise at the two
 ends of a short window does not swing it. covid_flattened_trend() applies the same
@@ -43,7 +44,7 @@ AUGUST = 8
 
 # --- trend growth
 COVID_FLAT_FROM = "2019Q4"
-COVID_FLAT_TO = "2023Q1"
+COVID_FLAT_TO = "2023Q4"
 TREND_YEARS = 5
 QUARTERS_PER_YEAR = 4
 LOG_POINTS = 100  # log x 100: changes read as per cent
@@ -106,8 +107,10 @@ def covid_flattened_trend(index: pd.Series, years: int = TREND_YEARS) -> pd.Seri
     flat = log_level.interpolate(method="linear", limit_area="inside")
     annual = flat.rolling(QUARTERS_PER_YEAR).mean()
     log_rate = annual.diff(years * QUARTERS_PER_YEAR) / years
-    cagr = (np.exp(log_rate / LOG_POINTS) - 1) * PERCENT
-    return cagr.dropna()
+    cagr = ((np.exp(log_rate / LOG_POINTS) - 1) * PERCENT).dropna()
+    if not isinstance(cagr, pd.Series):
+        raise TypeError("Expected a Series")
+    return cagr
 
 
 @cache

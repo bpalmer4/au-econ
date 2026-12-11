@@ -90,7 +90,10 @@ def _by_did(release: AbsRelease, did: str) -> pd.Series:
     """Return the seasonally adjusted series whose description is exactly did."""
     meta = release.meta
     row = meta[(meta[mc.did] == did) & (meta[mc.stype] == SA)].iloc[0]
-    return release.data[row[mc.table]][row[mc.id]].dropna()
+    series = release.data[row[mc.table]][row[mc.id]].dropna()
+    if not isinstance(series, pd.Series):
+        raise TypeError("Expected a Series")
+    return series
 
 
 def _net_exports_row(release: AbsRelease) -> pd.Series:
@@ -229,7 +232,10 @@ def net_exports_bop_vs_na(release: AbsRelease) -> None:
 
     def na(did: str) -> pd.Series:
         r = na_meta[(na_meta[mc.did] == did) & (na_meta[mc.stype] == SA)].iloc[0]
-        return na_data[NA_VOLUMES][r[mc.id]].dropna()
+        series = na_data[NA_VOLUMES][r[mc.id]].dropna()
+        if not isinstance(series, pd.Series):
+            raise TypeError("Expected a Series")
+        return series
 
     net = (na(NA_EXPORTS) - na(NA_IMPORTS)).dropna()
     frame = pd.DataFrame({"na": net, "bop": bop}).dropna()
@@ -274,7 +280,10 @@ def _history_factors(gdp_tag: str, exports: pd.Series, imports: pd.Series) -> tu
 
     def hist(did: str) -> pd.Series:
         r = meta[(meta[mc.did] == did) & (meta[mc.stype] == SA)].iloc[0]
-        return data[GS_TABLE][r[mc.id]].dropna()
+        series = data[GS_TABLE][r[mc.id]].dropna()
+        if not isinstance(series, pd.Series):
+            raise TypeError("Expected a Series")
+        return series
 
     past_exports, past_imports = hist(CREDITS_CVM), hist(DEBITS_CVM)
     on_exports = exports.index.intersection(past_exports.index)

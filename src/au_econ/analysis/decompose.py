@@ -355,9 +355,13 @@ def _make_projection(s: pd.Series, freq: int, p_length: int, direction: int) -> 
     freqstr = _period_index(s.index).freqstr
     if direction < 0:
         idx = pd.period_range(end=s.index[0] - 1, periods=p_length, freq=freqstr)
-        return pd.concat([pd.Series(forecast[::-1], index=idx), s])
-    idx = pd.period_range(s.index[-1] + 1, periods=p_length, freq=freqstr)
-    return pd.concat([s, pd.Series(forecast, index=idx)])
+        extended = pd.concat([pd.Series(forecast[::-1], index=idx), s])
+    else:
+        idx = pd.period_range(s.index[-1] + 1, periods=p_length, freq=freqstr)
+        extended = pd.concat([s, pd.Series(forecast, index=idx)])
+    if not isinstance(extended, pd.Series):
+        raise TypeError("Expected a Series")
+    return extended
 
 
 def _smooth_seasonal(

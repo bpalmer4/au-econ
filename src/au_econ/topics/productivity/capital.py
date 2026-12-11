@@ -35,6 +35,8 @@ def _deepening(data: ProductivityData) -> pd.Series:
     capital, _ = data.used["capital"]
     hours, _ = data.used["hours"]
     deepening = ((capital / capital.iloc[0] * PERCENT) / (hours / hours.iloc[0] * PERCENT) * PERCENT).dropna()
+    if not isinstance(deepening, pd.Series):
+        raise TypeError("Expected a Series")
     deepening.name = "Capital Deepening (K/L)"
     return deepening
 

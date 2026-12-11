@@ -82,4 +82,7 @@ def la_series_ids(data: LabourAccountData, stems: list[str]) -> pd.Series:
 
 def la_series(data: LabourAccountData, did: str) -> pd.Series:
     """One seasonally adjusted all-industries Labour Account series ('000)."""
-    return data.account.data[DETAIL_TABLE][la_series_ids(data, [did]).iloc[0]]
+    series = data.account.data[DETAIL_TABLE][la_series_ids(data, [did]).iloc[0]]
+    if not isinstance(series, pd.Series):
+        raise TypeError("Expected a Series")
+    return series

@@ -125,6 +125,8 @@ def _household_disposable_income() -> Series:
 
     population, _units = get_implicit_population()
     per_capita = (nominal / deflator / population).dropna()
+    if not isinstance(per_capita, Series):
+        raise TypeError("Expected a Series")
     if per_capita.empty:
         raise ValueError("Household disposable income per capita is empty")
     return per_capita.rename("Household disposable income per capita")

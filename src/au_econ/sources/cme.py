@@ -29,7 +29,8 @@ def get_settlement_curve(product_id: int) -> tuple[pd.Series, pd.Timestamp]:
     headers = {"Referer": REFERER, "Accept": "application/json"}
 
     dates = session.get(f"{SETTLEMENTS_BASE}/TradeDate/{product_id}", headers=headers, timeout=TIMEOUT)
-    dates.raise_for_status()
+    if not dates.ok:
+        raise ValueError(f"CME product {product_id} trade dates: HTTP {dates.status_code} {dates.reason}")
     trade_dates = dates.json()
     if not trade_dates:
         raise ValueError(f"CME product {product_id}: no trade dates available")
@@ -41,7 +42,10 @@ def get_settlement_curve(product_id: int) -> tuple[pd.Series, pd.Timestamp]:
             headers=headers,
             timeout=TIMEOUT,
         )
-        settlements.raise_for_status()
+        if not settlements.ok:
+            raise ValueError(
+                f"CME product {product_id} on {trade_date}: HTTP {settlements.status_code} {settlements.reason}"
+            )
         records: dict[pd.Period, float] = {}  # contract month to price
         for row in settlements.json().get("settlements", []):
             settle = (row.get("settle") or "").replace(",", "")

@@ -49,7 +49,10 @@ def _spot_curve(archive_bytes: bytes) -> pd.DataFrame:
         frames.append(frame.apply(pd.to_numeric, errors="coerce"))
     if not frames:
         raise ValueError("BoE archive held no nominal curve workbook")
-    return pd.concat(frames).sort_index()
+    curves = pd.concat(frames).sort_index()
+    if not isinstance(curves, pd.DataFrame):
+        raise TypeError("Expected a DataFrame")
+    return curves
 
 
 @cache

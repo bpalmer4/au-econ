@@ -87,7 +87,10 @@ def latest_data_cube_url(release_page: str, cube: str) -> str:
     links = sorted(set(re.findall(rf'href="([^"]*/{cube}_[^"/]*\.xlsx)"', response.text)))
     if len(links) != 1:
         raise ValueError(f"ABS {cube}: expected one workbook link at {release_page}, found {links}")
-    return urljoin(ABS_SITE, links[0])
+    link = links[0]
+    if not isinstance(link, str):
+        raise TypeError("Expected a str")
+    return urljoin(ABS_SITE, link)
 
 
 def get_data_cube(url: str) -> bytes:
@@ -247,7 +250,10 @@ def _rotation_table(url: str, page: bytes, month: pd.Period) -> pd.DataFrame:
     if len(set(groups.values())) != len(groups) or len(set(measures.values())) != len(measures):
         raise ValueError(f"ABS {url}: repeated rotation groups or measures: {groups}, {measures}")
     values = table.rename(index=measures, columns=groups).T.rename_axis(columns=None)
-    return values.apply(lambda column: column.astype(str).str.rstrip("%").astype(float))
+    shares = values.apply(lambda column: column.astype(str).str.rstrip("%").astype(float))
+    if not isinstance(shares, pd.DataFrame):
+        raise TypeError("Expected a DataFrame")
+    return shares
 
 
 @cache

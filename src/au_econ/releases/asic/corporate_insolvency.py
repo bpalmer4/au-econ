@@ -236,7 +236,10 @@ def _sector_current(workbook: bytes) -> pd.DataFrame:
 def _combine[T: (pd.Series, pd.DataFrame)](history: T, current: T) -> T:
     """Join history and current data, the current winning where they overlap."""
     combined = pd.concat([history, current], axis=0)
-    return combined[~combined.index.duplicated(keep="last")].sort_index()
+    combined = combined[~combined.index.duplicated(keep="last")].sort_index()
+    if not isinstance(combined, type(history)):
+        raise TypeError("Expected the same type as history")
+    return combined
 
 
 def fetch() -> InsolvencyData:

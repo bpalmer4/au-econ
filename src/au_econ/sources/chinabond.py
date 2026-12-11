@@ -63,6 +63,8 @@ def get_cgb_yield(maturity: str) -> pd.Series:
         )
     series = pd.concat(by_year).sort_index()
     series = series[~series.index.duplicated(keep="last")]
+    if not isinstance(series, pd.Series):
+        raise TypeError("Expected a Series")
     if series.empty:
         raise ValueError(f"ChinaBond returned no {maturity}-year observations")
     return series

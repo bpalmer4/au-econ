@@ -66,7 +66,10 @@ def _workbook_url(page: str, name_start: str) -> str:
     )
     if len(links) != 1:
         raise ValueError(f"ASIC {page}: expected one {name_start} workbook link, found {links}")
-    return links[0]
+    link = links[0]
+    if not isinstance(link, str):
+        raise TypeError("Expected a str")
+    return link
 
 
 def get_current_workbook() -> bytes:

@@ -108,6 +108,8 @@ def _daily_yields(data: BondData, *, full_history: bool = False) -> pd.DataFrame
     for prefix in BOND_TITLE_PREFIXES:
         labels = labels.str.replace(prefix, "")
     yields = frame[labels.index].apply(pd.to_numeric, errors="coerce")
+    if not isinstance(yields, pd.DataFrame):
+        raise TypeError("Expected a DataFrame")
     yields.columns = pd.Index(labels)
     return yields
 

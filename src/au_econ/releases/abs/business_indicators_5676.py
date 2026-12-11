@@ -91,7 +91,10 @@ def _row(release: AbsRelease, did: str, *, exact: bool = True) -> pd.Series:
 
 
 def _series(release: AbsRelease, row: pd.Series) -> pd.Series:
-    return release.data[row[mc.table]][row[mc.id]]
+    series = release.data[row[mc.table]][row[mc.id]]
+    if not isinstance(series, pd.Series):
+        raise TypeError("Expected a Series")
+    return series
 
 
 def _selected(release: AbsRelease, table: str, did: str) -> tuple[pd.Series, str]:

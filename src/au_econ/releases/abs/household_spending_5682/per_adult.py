@@ -64,7 +64,10 @@ QUARTERLY_LFOOTER = f"{SA_LFOOTER}Chain volume measures. {ADULTS}"
 def _deflator() -> pd.Series:
     """Return the monthly SA headline CPI with its latest month = 100."""
     cpi, _units, _stype = get_monthly_cpi()
-    return cpi / cpi.iloc[-1] * INDEX_BASE
+    deflator = cpi / cpi.iloc[-1] * INDEX_BASE
+    if not isinstance(deflator, pd.Series):
+        raise TypeError("Expected a Series")
+    return deflator
 
 
 def _adults() -> pd.Series:

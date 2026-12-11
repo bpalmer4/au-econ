@@ -48,6 +48,8 @@ def get_term_premium(method: str) -> pd.DataFrame:
     frame = frame.loc[dates.notna()].copy()
     frame.index = pd.DatetimeIndex(dates.loc[dates.notna()])
     frame = frame.drop(columns="DATE").apply(pd.to_numeric, errors="coerce")
+    if not isinstance(frame, pd.DataFrame):
+        raise TypeError("Expected a DataFrame")
     if frame.empty:
         raise ValueError(f"The AOFM {METHOD_SHEETS[method]} sheet holds no dated rows")
     return frame

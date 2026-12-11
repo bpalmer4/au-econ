@@ -41,6 +41,8 @@ def fetch() -> pd.DataFrame:
     body = raw[SHEET].iloc[FIRST_DATA_ROW:].copy()
     body.index = pd.PeriodIndex(pd.to_datetime(body.iloc[:, 0]), freq="Q-DEC")
     body = body.iloc[:, 1:].apply(pd.to_numeric, errors="coerce")
+    if not isinstance(body, pd.DataFrame):
+        raise TypeError("Expected a DataFrame")
     body.columns = list(COLUMNS)
     if body.dropna(how="all").empty:
         raise ValueError("ABS 8165.0: TS13 parsed empty")

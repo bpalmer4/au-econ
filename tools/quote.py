@@ -53,6 +53,9 @@ LINE_WIDTH = 1.0  # points: indicator lines kept thin over the candles (rather t
 UP_COLOR, DOWN_COLOR = "#2ca02c", "#d62728"  # the candles' green and red, for the MACD histogram
 BASIS = {True: "Adjusted for dividends.", False: "Not adjusted for dividends."}  # by adjusted
 INDEX_TYPE, INDEX_UNIT = "INDEX", "Index points"  # Yahoo quoteType of an index, and its y-axis unit
+# an index's first value each day is struck before its stocks trade, so Yahoo's daily (and so
+# weekly) open is the prior close, and the high/low reach to it; intraday bars start later
+INDEX_OPEN_NOTE = " Index open is prior close."
 MARKET_SUFFIX = {"US": "", "ASX": ".AX", "LSE": ".L", "TSX": ".TO", "HK": ".HK", "TYO": ".T"}
 PERIOD_FREQ = {  # Yahoo bar size: PeriodIndex frequency
     "1m": "min",
@@ -177,11 +180,19 @@ basis = f"{BASIS[adjusted]} " if paid else ""  # without a dividend, adjusted an
 first, last = float(close.iloc[0]), float(close.iloc[-1])
 first_trade = info.get("firstTradeDateMilliseconds")  # Unix ms; absent for some indices and FX pairs
 listed_in_chart = isinstance(first_trade, int) and pd.Timestamp(first_trade, unit="ms") > start
-# a listing inside the chart, or a start date, is named by its first day
-span = f"since {local[0]:%d %b %Y}" if listed_in_chart or since else f"over {period}"
+# intraday, the change runs from the first bar's close, named by that bar (an intraday period
+# reaches back past its own length, e.g. 1d to midnight yesterday); otherwise a listing inside
+# the chart, or a start date, is named by its first day
+if interval in INTRADAY:
+    span = f"from {local[0]:%d %b %H:%M} bar close"
+elif listed_in_chart or since:
+    span = f"since {local[0]:%d %b %Y}"
+else:
+    span = f"over {period}"
 change = f"Change {span}: {last / first - 1:+.1%}."
 clock = f"{zone}. "
-lfooter = f"{INTERVAL_WORDS.get(interval, interval + ' bars')}. {clock}{basis}{change}"
+index_open = INDEX_OPEN_NOTE if info.get("quoteType") == INDEX_TYPE and interval not in INTRADAY else ""
+lfooter = f"{INTERVAL_WORDS.get(interval, interval + ' bars')}. {clock}{basis}{change}{index_open}"
 # --- indicators from the full history, then the charted rows; the moving averages are
 # recalibrated with the prices they overlay, the MACD (already a percentage) is not
 indicators = pd.DataFrame(index=ohlc.index)

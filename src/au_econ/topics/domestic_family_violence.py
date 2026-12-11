@@ -429,7 +429,10 @@ def indexed_comparison(data: ViolenceData) -> None:
     def rebase(series: pd.Series) -> pd.Series:
         series = series.dropna()
         at_base = series[series.index == pd.Period(str(BASE_YEAR), freq="Y")]
-        return series / (at_base.iloc[0] if not at_base.empty else series.iloc[0]) * 100
+        rebased = series / (at_base.iloc[0] if not at_base.empty else series.iloc[0]) * 100
+        if not isinstance(rebased, pd.Series):
+            raise TypeError("Expected a Series")
+        return rebased
 
     raw = {
         "Assault deaths (rate)": _assault_rate(data),

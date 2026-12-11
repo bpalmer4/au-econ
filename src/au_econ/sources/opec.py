@@ -21,7 +21,8 @@ def get_basket() -> pd.Series:
     """Return the OPEC Reference Basket, USD per barrel, on a daily PeriodIndex."""
     session = cffi_requests.Session(impersonate=IMPERSONATE, curl_options={CurlOpt.CAINFO: certifi.where()})
     response = session.get(BASKET_URL, timeout=TIMEOUT)
-    response.raise_for_status()
+    if not response.ok:
+        raise ValueError(f"OPEC basket: HTTP {response.status_code} {response.reason}")
     root = DefusedET.fromstring(response.text)
     records = [
         (entry.get("data"), float(entry.get("val", "nan"))) for entry in root.findall("b:BasketList", NAMESPACE)

@@ -193,7 +193,10 @@ def get_extended_dwellings_count(release: AbsRelease) -> pd.Series:
     for quarter in sorted((q for q in estimated_net if q <= first - 1), reverse=True):
         level[quarter - 1] = level[quarter] - estimated_net[quarter]
     back = pd.Series(level).sort_index().dropna()
-    return pd.concat([back[back.index < first], stock]).sort_index()
+    extended = pd.concat([back[back.index < first], stock]).sort_index()
+    if not isinstance(extended, pd.Series):
+        raise TypeError("Expected a Series")
+    return extended
 
 
 def _smoothed_quarterly_increment(monthly: pd.Series) -> pd.Series:

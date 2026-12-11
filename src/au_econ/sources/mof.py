@@ -23,7 +23,10 @@ def _curve_file(path: str) -> pd.DataFrame:
     frame = pd.read_csv(io.StringIO(text), skiprows=1, na_values=["-"])
     frame["Date"] = pd.to_datetime(frame["Date"], format="%Y/%m/%d", errors="coerce")
     frame = frame.dropna(subset=["Date"]).set_index("Date")
-    return frame.apply(pd.to_numeric, errors="coerce")
+    numeric = frame.apply(pd.to_numeric, errors="coerce")
+    if not isinstance(numeric, pd.DataFrame):
+        raise TypeError("Expected a DataFrame")
+    return numeric
 
 
 @cache

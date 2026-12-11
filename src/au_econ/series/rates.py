@@ -91,6 +91,8 @@ def _aud_usd() -> pd.Series:
         part.index = pd.PeriodIndex(part.index, freq="M")
         parts.append(part)
     aud_usd = pd.concat(parts)
+    if not isinstance(aud_usd, pd.Series):
+        raise TypeError("Expected a Series")
     print("latest AUD/USD exchange rate:", aud_usd.index[-1])
     return aud_usd
 
@@ -113,7 +115,10 @@ def _aud_usd_daily() -> pd.Series:
     daily = daily.mask(daily.astype(str).str.upper() == CLOSED)
     daily = pd.to_numeric(daily, errors="raise").dropna()  # anything else non-numeric raises
     daily.index = pd.DatetimeIndex(daily.index)
-    return daily.sort_index()
+    daily = daily.sort_index()
+    if not isinstance(daily, pd.Series):
+        raise TypeError("Expected a Series")
+    return daily
 
 
 def get_aud_usd_monthly_average() -> tuple[pd.Series, pd.Period]:

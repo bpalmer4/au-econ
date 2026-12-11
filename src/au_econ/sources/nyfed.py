@@ -33,6 +33,8 @@ def get_acm_daily() -> pd.DataFrame:
     frame = frame.loc[dates.notna()].copy()
     frame.index = pd.DatetimeIndex(dates.loc[dates.notna()])
     frame = frame.drop(columns="DATE").apply(pd.to_numeric, errors="coerce")
+    if not isinstance(frame, pd.DataFrame):
+        raise TypeError("Expected a DataFrame")
     if frame.empty:
         raise ValueError(f"The NY Fed {DAILY_SHEET} sheet holds no dated rows")
     return frame
@@ -67,6 +69,8 @@ def get_hlw() -> pd.DataFrame:
     body = sheet.iloc[header[0] + 1 :]
     dates = pd.to_datetime(body.iloc[:, 0], errors="coerce")  # anything else is a footer row
     frame = body.loc[dates.notna(), keep[keep].index].apply(pd.to_numeric, errors="coerce")
+    if not isinstance(frame, pd.DataFrame):
+        raise TypeError("Expected a DataFrame")
     frame.columns = pd.MultiIndex.from_arrays(
         [measures[keep].astype(str), economies[keep].astype(str)], names=["measure", "economy"]
     )

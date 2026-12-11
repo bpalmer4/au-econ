@@ -136,7 +136,10 @@ def _abs_series(data: dict[str, pd.DataFrame], meta: pd.DataFrame, selector: dic
 
 def _rebase(series: pd.Series, base: pd.Period) -> pd.Series:
     """Rebase a series to 100 at the base period."""
-    return series / series[series.index == base].iloc[0] * INDEX_BASE
+    rebased = series / series[series.index == base].iloc[0] * INDEX_BASE
+    if not isinstance(rebased, pd.Series):
+        raise TypeError("Expected a Series")
+    return rebased
 
 
 def fetch() -> Comparison:

@@ -95,7 +95,10 @@ def monthly_inflation_tail() -> pd.Series:
     index = inflation.index
     if not isinstance(index, pd.PeriodIndex):
         raise TypeError("Expected a monthly PeriodIndex")
-    return inflation[index.asfreq(QUARTERLY) > quarterly_inflation().index[-1]]
+    recent = inflation[index.asfreq(QUARTERLY) > quarterly_inflation().index[-1]]
+    if not isinstance(recent, pd.Series):
+        raise TypeError("Expected a Series")
+    return recent
 
 
 def _span_style(step: int, *, high: bool) -> dict[str, Any]:

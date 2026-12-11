@@ -8,6 +8,7 @@ since each of December 2019 and June 2022, in world context and for the Anglosph
 # --- dependencies
 import time
 from dataclasses import dataclass
+from typing import Any
 
 import pandas as pd
 import readabs as ra
@@ -151,7 +152,9 @@ def inflation_ranges(inflation: Inflation) -> None:
             )
 
 
-def _world_chart(data: pd.DataFrame, *, title: str, ylabel: str, lheader: str, axhspan: dict | None) -> None:
+def _world_chart(
+    data: pd.DataFrame, *, title: str, ylabel: str, lheader: str, axhspan: dict[str, Any] | None
+) -> None:
     """Australia against every other country but EXCLUDE, with their mean and median."""
     ax = world_context_axes(data.drop(columns=[c for c in EXCLUDE if c in data.columns]))
     finalise_plot(

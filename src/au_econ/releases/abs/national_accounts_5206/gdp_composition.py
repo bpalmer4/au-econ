@@ -183,6 +183,8 @@ def _series(release: AbsRelease, table: str, did: str) -> pd.Series:
     meta = release.meta
     row = meta[(meta[mc.table] == table) & (meta[mc.did] == did) & (meta[mc.stype] == SA)].iloc[0]
     series = release.data[table][row[mc.id]].dropna()
+    if not isinstance(series, pd.Series):
+        raise TypeError("Expected a Series")
     series.index = pd.PeriodIndex(series.index, freq="Q-DEC")
     return series
 

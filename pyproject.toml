@@ -84,4 +84,5 @@ lint.allowed-confusables = ["α", "×"]
 # typed stubs for third-party packages that ship none (yfinance)
 [tool.mypy]
 mypy_path = "stubs"
+strict = true
 

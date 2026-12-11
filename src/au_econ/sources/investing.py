@@ -36,7 +36,8 @@ def get_history(instrument_id: int) -> pd.Series:
             "add-missing-rows": "false",
         }
         response = session.get(url, params=params, headers=HEADERS, timeout=TIMEOUT)
-        response.raise_for_status()
+        if not response.ok:
+            raise ValueError(f"Investing.com {instrument_id}: HTTP {response.status_code} {response.reason}")
         rows = response.json().get("data") or []
         if not isinstance(rows, list):
             raise TypeError(f"Investing.com {instrument_id}: expected a list of rows")

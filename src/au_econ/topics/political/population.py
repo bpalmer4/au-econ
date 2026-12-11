@@ -118,7 +118,10 @@ def _historical_population() -> Series:
     gapped.index = quarters.to_timestamp()
     filled = gapped.interpolate(method="cubic")
     filled.index = quarters
-    return filled.dropna().rename("Population")
+    filled = filled.dropna().rename("Population")
+    if not isinstance(filled, Series):
+        raise TypeError("Expected a Series")
+    return filled
 
 
 def _derived_population(govts: DataFrame) -> Series:
@@ -134,7 +137,10 @@ def _derived_population(govts: DataFrame) -> Series:
     historical = _historical_population()
     joined = pd.concat([historical[historical.index < implicit.index[0]], implicit]).sort_index()
     first_election = pd.Period(govts["start"].iloc[0], freq="Q")
-    return joined[joined.index >= first_election].rename("Population")
+    joined = joined[joined.index >= first_election].rename("Population")
+    if not isinstance(joined, Series):
+        raise TypeError("Expected a Series")
+    return joined
 
 
 @cache

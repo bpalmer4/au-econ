@@ -149,7 +149,10 @@ def _australia(title: str) -> pd.Series:
     if series_id not in history.columns:
         raise ValueError(f"RBA {RBA_HISTORY_TABLE} has no {series_id} column")
     joined = pd.concat([history[series_id].dropna(), current[series_id].dropna()])
-    return joined[~joined.index.duplicated(keep="last")].sort_index()  # the current table wins on overlap
+    joined = joined[~joined.index.duplicated(keep="last")].sort_index()  # the current table wins on overlap
+    if not isinstance(joined, pd.Series):
+        raise TypeError("Expected a Series")
+    return joined
 
 
 FETCHERS: dict[str, Callable[[str], pd.Series]] = {

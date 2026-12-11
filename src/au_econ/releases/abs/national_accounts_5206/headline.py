@@ -244,7 +244,10 @@ def _tdesc_series(release: AbsRelease, table: str, item: str) -> pd.Series:
     ]
     if rows.empty:
         raise ValueError(f"No {item} series in {table}")
-    return release.data[table][rows[mc.id].iloc[0]]
+    series = release.data[table][rows[mc.id].iloc[0]]
+    if not isinstance(series, pd.Series):
+        raise TypeError("Expected a Series")
+    return series
 
 
 def _basic_wanted(release: AbsRelease) -> dict[str, dict[str, str]]:
