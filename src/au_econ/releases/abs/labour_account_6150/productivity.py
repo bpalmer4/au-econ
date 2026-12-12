@@ -20,6 +20,7 @@ from au_econ.series.productivity import (
     COVID_FLAT_FROM,
     COVID_FLAT_TO,
     QUARTERS_PER_YEAR,
+    TREND_HENDERSON_TERMS,
     TREND_UNITS,
     TREND_YEARS,
     covid_flattened_trend,
@@ -45,7 +46,7 @@ SECTOR_TITLE = "Labour Productivity Growth: GVA per Hour Worked"
 SECTOR_GROWTH_TITLES = {"Market sector": "Market Sector", "Non-market sector": "Non-market Sector"}
 GVA_LFOOTER = f"Australia. {SEASONALLY_ADJUSTED.capitalize()}. Chain volume measures. GVA = gross value added. "
 TREND_LHEADER = (
-    f"{TREND_YEARS}-year compound growth in annual-average level; "
+    f"{TREND_YEARS}-year CAGR, {TREND_HENDERSON_TERMS}-term Henderson smoothed; "
     f"COVID swing flattened {COVID_FLAT_FROM}-{COVID_FLAT_TO}"
 )
 NON_MARKET_TITLE = "Labour Productivity: Non-market Industries GVA per Hour Worked"

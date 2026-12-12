@@ -15,7 +15,13 @@ import pandas as pd
 
 from au_econ.series.labour import get_unemployment_rate
 from au_econ.series.prices import get_wage_index
-from au_econ.series.productivity import COVID_FLAT_FROM, COVID_FLAT_TO, TREND_YEARS, get_productivity_trend
+from au_econ.series.productivity import (
+    COVID_FLAT_FROM,
+    COVID_FLAT_TO,
+    TREND_HENDERSON_TERMS,
+    TREND_YEARS,
+    get_productivity_trend,
+)
 
 # --- module contract
 RELEASE = ("wage-benchmark",)
@@ -27,9 +33,9 @@ INFLATION_TARGET = 2.5  # midpoint of the RBA's 2-3% target band
 QUARTERS_PER_YEAR = 4
 PERCENT = 100
 SOURCE = "ABS: 5206.0, 6202.0, 6345.0"
-BENCHMARK = f"{INFLATION_TARGET}% target + productivity trend"
+BENCHMARK = f"{INFLATION_TARGET}% target + productivity trend ({TREND_HENDERSON_TERMS}-term Henderson)"
 LHEADER = (
-    f"Productivity trend: GDP per hour worked, {TREND_YEARS}-year compound growth in annual-average level; "
+    f"Productivity trend: GDP per hour worked, {TREND_YEARS}-year CAGR, Henderson smoothed; "
     f"COVID swing flattened {COVID_FLAT_FROM}-{COVID_FLAT_TO}"
 )
 SECTORS = {"private": "WPI private", "public": "WPI public", "all": "WPI"}

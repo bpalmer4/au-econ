@@ -11,7 +11,12 @@ from statsmodels.tsa.filters.hp_filter import hpfilter
 
 from au_econ.analysis.henderson import hma
 from au_econ.charting.windows import quarterly_plot_times
-from au_econ.series.productivity import COVID_FLAT_FROM, COVID_FLAT_TO, covid_flattened_trend
+from au_econ.series.productivity import (
+    COVID_FLAT_FROM,
+    COVID_FLAT_TO,
+    TREND_HENDERSON_TERMS,
+    covid_flattened_trend,
+)
 from au_econ.topics.productivity.common import (
     CAPITAL_SOURCE,
     DECOMPOSITION_SOURCE,
@@ -392,36 +397,42 @@ def productivity_moving_average(data: ProductivityData) -> None:
 
 
 def productivity_trends(data: ProductivityData) -> None:
-    """Chart labour productivity growth with its trailing 5- and 10-year growth, COVID level swing bridged."""
+    """Chart labour productivity growth with its trailing 5- and 10-year CAGR, COVID level swing bridged.
+
+    Two versions: the CAGR between quarterly levels, Henderson smoothed and unsmoothed.
+    """
     growth = _labour_growth(data)
     labour_prod, _ = data.used["gdp_per_hour"]
     start, end = (pd.Period(quarter, freq="Q-DEC") for quarter in (COVID_FLAT_FROM, COVID_FLAT_TO))
-    lines = {"Annual growth (YoY)": growth}
-    for years in (TREND_YEARS_SHORT, TREND_YEARS_LONG):
-        lines[f"{years}-year mean, COVID bridged"] = covid_flattened_trend(labour_prod, years)
-    line_plot_finalise(
-        pd.DataFrame(lines),
-        title="Labour Productivity Growth: 5- and 10-Year Means",
-        ylabel="Per cent per year",
-        width=[0.75, 2, 2],
-        annotate=[False, True, True],
-        dropna=False,
-        axvspan={
-            **COVID_SHADE,
-            "xmin": start,
-            "xmax": end,
-        },
-        rounding=2,
-        legend=LEGEND,
-        rfooter=data.source,
-        lheader=(
-            "Means: compound growth in the annual-average level, "
-            f"log level bridged {COVID_FLAT_FROM} to {COVID_FLAT_TO}."
-        ),
-        lfooter=f"{SA_CVM}GDP per hour worked. {data_to(growth)}",
-        pre_tag="labour-productivity-",
-        tag="trends",
+    versions = (  # (Henderson terms, legend note, lheader method, file tag)
+        (TREND_HENDERSON_TERMS, f", {TREND_HENDERSON_TERMS}-term Henderson", ", Henderson smoothed", "trends"),
+        (None, "", " quarter to quarter", "trends-unsmoothed"),
     )
+    for terms, legend_note, method, tag in versions:
+        lines = {"Annual growth (YoY)": growth}
+        for years in (TREND_YEARS_SHORT, TREND_YEARS_LONG):
+            label = f"{years}-year CAGR{legend_note}, COVID bridged"
+            lines[label] = covid_flattened_trend(labour_prod, years, terms)
+        line_plot_finalise(
+            pd.DataFrame(lines),
+            title="Labour Productivity Growth: 5- and 10-Year CAGR",
+            ylabel="Per cent per year",
+            width=[0.75, 2, 2],
+            annotate=[False, True, True],
+            dropna=False,
+            axvspan={
+                **COVID_SHADE,
+                "xmin": start,
+                "xmax": end,
+            },
+            rounding=2,
+            legend=LEGEND,
+            rfooter=data.source,
+            lheader=f"CAGR{method}, log level bridged {COVID_FLAT_FROM} to {COVID_FLAT_TO}.",
+            lfooter=f"{SA_CVM}GDP per hour worked. CAGR = compound annual growth rate. {data_to(growth)}",
+            pre_tag="labour-productivity-",
+            tag=tag,
+        )
 
 
 def industry_productivity(data: ProductivityData) -> None:

@@ -10,10 +10,10 @@ get_productivity_trend() is trend growth in that index with the COVID swing take
 composition lifted GDP per hour in 2020-22 (low-paid hours went first) and took it back.
 The log index is joined by a straight line from 2019Q4 to 2023Q4, either side of the
 whole swing (rise, peak, and the fall to a 2023Q2 trough), where it stood at about the
-same level; the trend is then the compound annual growth rate in the
-annual-average level over a trailing window. Trailing, so a published value never revises (unlike a
-Henderson or HP trend at the sample end); annual averages, so quarterly noise at the two
-ends of a short window does not swing it. covid_flattened_trend() applies the same
+same level. The trend is the compound annual growth rate between the bridged quarterly
+level at the end of a trailing window and at its start, smoothed with a 9-term Henderson
+moving average. The Henderson end weights mean the last four quarters revise as new data
+arrive. covid_flattened_trend() applies the same
 calculation to any quarterly productivity index.
 """
 
@@ -25,6 +25,7 @@ import pandas as pd
 import readabs as ra
 from readabs import metacol as mc
 
+from au_econ.analysis.henderson import hma
 from au_econ.series.gdp import get_gdp, get_table
 from au_econ.sources.http_cache import get_file
 
@@ -46,6 +47,7 @@ AUGUST = 8
 COVID_FLAT_FROM = "2019Q4"
 COVID_FLAT_TO = "2023Q4"
 TREND_YEARS = 5
+TREND_HENDERSON_TERMS = 9  # smooths the bridged log level before the CAGR
 QUARTERS_PER_YEAR = 4
 LOG_POINTS = 100  # log x 100: changes read as per cent
 PERCENT = 100
@@ -99,18 +101,23 @@ def get_productivity_splice_report() -> pd.DataFrame:
     return _productivity_index()[1].copy()
 
 
-def covid_flattened_trend(index: pd.Series, years: int = TREND_YEARS) -> pd.Series:
-    """Return compound annual growth in the annual-average level of a quarterly index, COVID swing flattened."""
+def covid_flattened_trend(
+    index: pd.Series, years: int = TREND_YEARS, henderson_terms: int | None = TREND_HENDERSON_TERMS
+) -> pd.Series:
+    """Return the CAGR of a quarterly index over a trailing window, COVID bridged.
+
+    The CAGR is between quarterly levels, then smoothed with a Henderson moving average
+    unless henderson_terms is None.
+    """
     log_level = np.log(index) * LOG_POINTS
     start, end = pd.Period(COVID_FLAT_FROM, freq="Q"), pd.Period(COVID_FLAT_TO, freq="Q")
     log_level.loc[(log_level.index > start) & (log_level.index < end)] = np.nan
-    flat = log_level.interpolate(method="linear", limit_area="inside")
-    annual = flat.rolling(QUARTERS_PER_YEAR).mean()
-    log_rate = annual.diff(years * QUARTERS_PER_YEAR) / years
+    flat = log_level.interpolate(method="linear", limit_area="inside").dropna()
+    log_rate = flat.diff(years * QUARTERS_PER_YEAR) / years
     cagr = ((np.exp(log_rate / LOG_POINTS) - 1) * PERCENT).dropna()
     if not isinstance(cagr, pd.Series):
         raise TypeError("Expected a Series")
-    return cagr
+    return cagr if henderson_terms is None else hma(cagr, henderson_terms)
 
 
 @cache
