@@ -70,7 +70,7 @@ SEAS_TREND_SELECTORS = (  # (selector, exact match): X28 also holds each state's
     ({UNDERUTILISED: mc.table, UNDEREMPLOYED: mc.did}, True),
     ({UNDERUTILISED: mc.table, UNDERUTILISATION_RATE: mc.did}, True),
 )
-UNEMPLOYMENT_RATE_STARTS = (*line_starts, pd.Period("2019-01", "M"))
+UNEMPLOYMENT_RATE_STARTS = (*line_starts, pd.Period("2019-01", "M"), pd.Period("2015-12", "M"))
 NOT_IN_LABOUR_FORCE = "Not in the labour force (NILF) ;  Persons ;"  # published as Original only
 COVID_SELECTORS = (  # (series type, selector without the type)
     (SEASONALLY_ADJUSTED, {"Persons": mc.did, MAIN: mc.table}),

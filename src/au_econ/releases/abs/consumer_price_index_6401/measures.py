@@ -72,7 +72,7 @@ TREND_CHARTS = (
     (("Headline (SA)",), "underlying-only", "Core CPI Measures: Annualised Monthly Growth with Henderson Trend"),
 )
 QUARTERLY_TRIMMED_MEAN = "Qrtly Trimmed Mean CPI (SA, pre-2025 methodology)"
-QUARTERLY_TRIMMED_MEAN_FROM = pd.Period("2018Q4", freq="Q")
+QUARTERLY_TRIMMED_MEAN_FROM = pd.Period("2015Q4", freq="Q")
 GROWTH = {
     "Qrtly Headline CPI (Orig)": (QUARTERLY_ALL_GROUPS, "All groups CPI ;  Australia ;", ORIGINAL),
     "Qrtly Headline CPI (SA, pre-2025 methodology)": (
@@ -225,7 +225,7 @@ def cpi_measures(release: AbsRelease) -> None:
 
 
 def growth(release: AbsRelease) -> None:
-    """Periodic and annual growth for each CPI series; recent, plus quarterly trimmed mean from 2018Q4."""
+    """Periodic and annual growth for each CPI series; recent, plus quarterly trimmed mean from 2015Q4."""
     for label, spec in GROWTH.items():
         series = _select(release, spec, unit=INDEX_NUMBERS, year_on_year=False)
         monthly = isinstance(series.index, pd.PeriodIndex) and series.index.freqstr[0] == "M"
@@ -233,7 +233,7 @@ def growth(release: AbsRelease) -> None:
             ((monthly_plot_times if monthly else quarterly_plot_times)[1], ""),
         ]
         if label == QUARTERLY_TRIMMED_MEAN:
-            windows.append((QUARTERLY_TRIMMED_MEAN_FROM, "from-dec-2018"))
+            windows.append((QUARTERLY_TRIMMED_MEAN_FROM, "from-dec-2015"))
         for plot_from, tag in windows:
             growth_plot_finalise(
                 calc_growth(series),
