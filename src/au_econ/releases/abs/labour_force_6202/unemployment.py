@@ -3,8 +3,10 @@
 # --- dependencies
 from typing import TYPE_CHECKING, Any
 
+import matplotlib.pyplot as plt
 import pandas as pd
-from mgplot import finalise_plot, line_plot, line_plot_finalise, run_plot_finalise
+from mgplot import bar_plot, finalise_plot, line_plot, line_plot_finalise, run_plot_finalise
+from mgplot.utilities import get_color_list
 
 from au_econ.charting.footers import SERIES_TYPE_NOTES
 from au_econ.charting.inflation_backplane import (
@@ -14,14 +16,16 @@ from au_econ.charting.inflation_backplane import (
     inflation_backplane,
     quarterly_inflation,
 )
-from au_econ.charting.windows import MONTHS_PER_YEAR
+from au_econ.charting.windows import MONTHS_PER_YEAR, RECENT_YEARS
 from au_econ.releases.abs.labour_force_6202.common import (
     EMPLOYED,
     LABOUR_FORCE,
     MAIN,
     SEASONALLY_ADJUSTED,
+    THOUSANDS_PER_MONTH,
     TREND,
     UNEMPLOYMENT_RATE,
+    breakeven_jobs_growth,
     get_series,
     line_starts,
 )
@@ -52,6 +56,10 @@ CONDITIONS_FROM = pd.Period("2001-08", freq="M")
 HARDER, EASIER = "Getting harder to find a job", "Getting easier to find a job"
 CONDITIONS = (("up", HARDER), ("down", EASIER), ("both", (HARDER, EASIER)))  # direction, highlight label
 OCR_COMPARISON_FROM = "1993-01-01"
+PANELS_FIGSIZE = (9.0, 6.5)  # inches: taller than the single-panel default, to fit two panels
+SERIES_TYPES = ((SEASONALLY_ADJUSTED, "Seasonally adjusted"), (TREND, "Trend"))  # ABS name, legend label
+BREAKEVEN = "Breakeven"
+BREAKEVEN_NOTE = "Breakeven: jobs growth that holds the unemployment and participation rates as population grows."
 
 
 # --- helpers
@@ -168,6 +176,7 @@ def sahm(release: AbsRelease) -> None:
     rate, _units = get_series(release, MAIN, UNEMPLOYMENT_RATE, SEASONALLY_ADJUSTED, exact_match=True)
     frame = pd.DataFrame()
     distances = pd.DataFrame()  # how far the 3-month average sits above each trigger level
+    trips: dict[float, float] = {}  # threshold: unemployment rate needed next month to trip it
     for threshold in SAHM_THRESHOLDS:
         # shade the months the 3-month average rose more than threshold above its prior 12-month minimum
         average = rate.rolling(SAHM_AVERAGE).mean().rename("3 Month rolling average unemployment rate")
@@ -195,8 +204,17 @@ def sahm(release: AbsRelease) -> None:
         ax = line_plot(average, color=SAHM_LINE_COLOUR)
         recent = {
             name: ", ".join(str(x) for x in series.iloc[-SAHM_RHEADER_VALUES:].round(2))
-            for name, series in (("rate", rate), ("average", average), ("minimum", minimum))
+            for name, series in (("rate", rate), ("average", average))
         }
+        # next month is judged against the minimum of the 12 months to this one; its 3-month
+        # average is the latest two rates plus next month's, so the rate that trips the rule is
+        base = minimum.iloc[-1]
+        base_period = average.iloc[-MONTHS_PER_YEAR:].idxmin()  # the month the base was set
+        if not isinstance(base_period, pd.Period):
+            raise TypeError(f"Expected a Period, got {type(base_period).__name__}")
+        base_month = base_period.strftime("%b %Y")
+        needed = SAHM_AVERAGE * (base + threshold) - rate.iloc[-(SAHM_AVERAGE - 1) :].sum()
+        trips[threshold] = needed
         finalise_plot(
             ax,
             title=f"Unemployment Rate: Rises over {threshold}pp Through the Year",
@@ -208,12 +226,15 @@ def sahm(release: AbsRelease) -> None:
             lfooter=SAHM_LFOOTER,
             rheader=f"Last 3 UER: {recent['rate']};  "
             f"Last 3m MA: {recent['average']};  "
-            f"Last 3m minimum: {recent['minimum']};  "
-            f"Forward headroom: {threshold - (average.iloc[-1] - minimum.iloc[-1]):.3f}",
+            f"Base: {base:.2f} ({base_month});  "
+            f"UER needed to trip next month: >{needed:.2f}",
         )
         frame["Unemployment Rate 3 month MA"] = average
         frame[f"Prior 12 month minimum + {threshold}pp"] = prior_minimum + threshold
         distances[f"Sahm rule at +{threshold}pp"] = average - (prior_minimum + threshold)
+    trip_header = f"Base: {base:.2f} ({base_month});  UER needed to trip next month: " + ", ".join(
+        f">{needed:.2f} (+{threshold}pp)" for threshold, needed in trips.items()
+    )
     line_plot_finalise(
         frame,
         title=f"Unemployment Rate: Sahm Thresholds at {', '.join(f'+{x}pp' for x in SAHM_THRESHOLDS)}",
@@ -221,6 +242,7 @@ def sahm(release: AbsRelease) -> None:
         y0=True,
         rfooter=release.source,
         lfooter=SAHM_LFOOTER,
+        rheader=trip_header,
         width=[2, 1.5, 1.5, 1.5],
         style=["-", "-", "--", ":"],
     )
@@ -233,6 +255,7 @@ def sahm(release: AbsRelease) -> None:
         rounding=3,
         rfooter=release.source,
         lfooter=SAHM_LFOOTER,
+        rheader=trip_header,
     )
     distances = distances.dropna(how="all")  # the first 3 + 12 months have no indicator
     distance_index = distances.index
@@ -284,6 +307,71 @@ def conditions(release: AbsRelease) -> None:
         )
 
 
+def employment_and_unemployment(release: AbsRelease) -> None:
+    """Three panels over the recent window: employment change, unemployment rate, and its change.
+
+    The seasonally adjusted series are bars (the changes) or a line (the rate), with the trend
+    series as a line over them; each series keeps one colour across the panels. The employment
+    panel adds breakeven jobs growth (common.breakeven_jobs_growth) as a third line.
+    """
+    months = MONTHS_PER_YEAR * RECENT_YEARS - 1  # the changes within five years of levels
+    employed, rate = (
+        pd.DataFrame(
+            {label: get_series(release, MAIN, did, stype, exact_match=True)[0] for stype, label in SERIES_TYPES}
+        )
+        for did in (EMPLOYED, UNEMPLOYMENT_RATE)
+    )
+    panels = (  # data, title, y-axis label, rounding, drawn as bars
+        (
+            employed.diff().assign(**{BREAKEVEN: breakeven_jobs_growth(release)[0]}).iloc[-months:],
+            "Monthly change in employment",
+            THOUSANDS_PER_MONTH,
+            0,
+            True,
+        ),
+        (rate.iloc[-months:], "Unemployment rate", PER_CENT_OF_LABOUR_FORCE, 2, False),
+        (rate.diff().iloc[-months:], "Monthly change in the unemployment rate", "Percentage points", 2, True),
+    )
+    if any(frame.isna().all().any() for frame, *_rest in panels):
+        raise ValueError("No recent employment or unemployment rate data for one of the series types")
+    adjusted = SERIES_TYPES[0][1]
+    legend = {"loc": "best", "fontsize": "x-small"}
+
+    _fig, axes = plt.subplots(len(panels), 1, figsize=PANELS_FIGSIZE, sharex=True)
+    for position, (ax, (frame, title, ylabel, rounding, bars)) in enumerate(zip(axes, panels, strict=True)):
+        colours = get_color_list(len(frame.columns))  # the defaults lead with the same two colours
+        if bars:
+            bar_plot(frame[adjusted], ax=ax, color=colours[0], annotate=False, label_series=True)
+            # the adjusted column, blank but for its latest value, draws nothing but labels the last bar;
+            # the other columns keep mgplot from trimming the leading blanks
+            lines = frame.assign(**{adjusted: frame[adjusted].where(frame.index == frame.index[-1])})
+            line_plot(
+                lines,
+                ax=ax,
+                color=colours,
+                annotate=True,
+                rounding=rounding,
+                label_series=[column != adjusted for column in lines.columns],
+                dropna=False,
+            )
+        else:
+            line_plot(frame, ax=ax, color=colours, annotate=True, rounding=rounding)
+        if position < len(panels) - 1:
+            finalise_plot(ax, title=title, ylabel=ylabel, y0=True, legend=legend, axes_only=True)
+            continue
+        finalise_plot(
+            ax,
+            title=title,
+            ylabel=ylabel,
+            y0=True,
+            legend=legend,
+            filename="Employment and Unemployment",
+            lfooter=f"Australia. Monthly data. {BREAKEVEN_NOTE}",
+            rfooter=release.source,
+            figsize=PANELS_FIGSIZE,
+        )
+
+
 def unemployment_and_ocr(release: AbsRelease) -> None:
     """Compare the 12-month change in the unemployment rate with the 12-month change in the cash rate."""
     employed, _ = get_series(release, MAIN, EMPLOYED, SEASONALLY_ADJUSTED, exact_match=True)
@@ -317,5 +405,6 @@ CHARTS = (
     (inflation_regime, ()),
     (sahm, ()),
     (conditions, ()),
+    (employment_and_unemployment, ()),
     (unemployment_and_ocr, ()),
 )

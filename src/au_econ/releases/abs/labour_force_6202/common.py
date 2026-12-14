@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 import readabs as ra
 from readabs import metacol as mc
 
+from au_econ.series.population import smoothed_monthly_pop_growth
+
 if TYPE_CHECKING:
     import pandas as pd
 
@@ -23,6 +25,7 @@ TABLES = (MAIN, HOURS, UNDERUTILISED, AGE, INDUSTRY, OCCUPATION)
 # --- series types and units
 TREND, SEASONALLY_ADJUSTED, ORIGINAL = "Trend", "Seasonally Adjusted", "Original"
 THOUSANDS, PERCENT = "000", "Percent"
+THOUSANDS_PER_MONTH = "Thousands per month"  # y-axis label for monthly changes in counts
 STYPE_SHORT = {SEASONALLY_ADJUSTED: "Seas Adj", TREND: "Trend", ORIGINAL: "Orig"}  # for titles
 
 # --- data item descriptions
@@ -70,6 +73,19 @@ def get_series(
         verbose=False,
     )
     return release.data[table][series_id], units
+
+
+def breakeven_jobs_growth(release: AbsRelease) -> tuple[pd.Series, pd.Series]:
+    """Return the monthly employment growth that holds the unemployment and participation rates, ('000).
+
+    Breakeven(t) = PR(t) x (1 - UR(t)) x smoothed monthly civilian population growth (see
+    series.population.smoothed_monthly_pop_growth). Returns (breakeven, smoothed population growth).
+    """
+    population, _ = get_series(release, MAIN, CIVILIAN_POPULATION, ORIGINAL)
+    rate = get_series(release, MAIN, UNEMPLOYMENT_RATE, SEASONALLY_ADJUSTED)[0] / 100
+    participation = get_series(release, MAIN, PARTICIPATION_RATE, SEASONALLY_ADJUSTED)[0] / 100
+    pop_growth = smoothed_monthly_pop_growth(population)
+    return (participation * (1 - rate) * pop_growth).dropna(), pop_growth
 
 
 MINOR_WORDS = frozenset(  # left lower case in titles, except as the first word

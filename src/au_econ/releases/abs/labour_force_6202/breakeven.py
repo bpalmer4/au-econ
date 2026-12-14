@@ -15,12 +15,12 @@ from au_econ.releases.abs.labour_force_6202.common import (
     ORIGINAL,
     PARTICIPATION_RATE,
     SEASONALLY_ADJUSTED,
+    THOUSANDS_PER_MONTH,
     TREND,
-    UNEMPLOYMENT_RATE,
+    breakeven_jobs_growth,
     get_series,
     line_starts,
 )
-from au_econ.series.population import smoothed_monthly_pop_growth
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -51,7 +51,6 @@ BE_PRE_TAG = "be-"
 BE_DEFINITION = "Breakeven: jobs needed to keep UER and PR unchanged as the population grows."
 BE_FORMULA = "Breakeven = PR x (1-UER) x growth in smoothed (quarterly-decomposed) civilian population 15+. "
 PERIOD_TAGS = ("complete", "recent")
-THOUSANDS_PER_MONTH = "Thousands per month"
 BE_LEGEND = {"loc": "best", "fontsize": "small"}
 BAR_COLOUR, BREAKEVEN_COLOUR = "darkorange", "navy"
 BREAKEVEN_WIDTH = 2.5
@@ -242,8 +241,7 @@ def participation_counterfactual(release: AbsRelease) -> None:
 def breakeven(release: AbsRelease) -> None:
     """Monthly employment growth needed to hold the unemployment and participation rates.
 
-    Breakeven(t) = PR(t) x (1 - UR(t)) x smoothed monthly civilian population growth (see
-    series.population.smoothed_monthly_pop_growth). Five charts, each for two windows: SA
+    Breakeven comes from common.breakeven_jobs_growth. Five charts, each for two windows: SA
     and trend employment growth as bars against the breakeven line; trend jobs growth as a
     line against it; trend jobs growth above and below it; and smoothed population growth
     (with the raw monthly growth as a fine line) against it.
@@ -251,11 +249,7 @@ def breakeven(release: AbsRelease) -> None:
     employed, _ = get_series(release, MAIN, EMPLOYED, SEASONALLY_ADJUSTED)
     trend_employed, _ = get_series(release, MAIN, EMPLOYED, TREND)
     population, _ = get_series(release, MAIN, CIVILIAN_POPULATION, ORIGINAL)
-    rate = get_series(release, MAIN, UNEMPLOYMENT_RATE, SEASONALLY_ADJUSTED)[0] / 100
-    participation = get_series(release, MAIN, PARTICIPATION_RATE, SEASONALLY_ADJUSTED)[0] / 100
-
-    pop_growth = smoothed_monthly_pop_growth(population)
-    breakeven_growth = (participation * (1 - rate) * pop_growth).dropna()
+    breakeven_growth, pop_growth = breakeven_jobs_growth(release)
 
     # SA employment growth bars against the breakeven line
     frame = pd.DataFrame(
