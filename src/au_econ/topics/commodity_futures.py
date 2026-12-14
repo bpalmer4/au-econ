@@ -4,7 +4,8 @@ Futures prices are Yahoo Finance front-month closes. Yahoo no longer carries the
 Commodity Index (^BCOM), so the broad index charts use two stand-ins: the iPath Bloomberg
 Commodity Index Total Return ETN (DJP), a traded note tracking the index, for the recent
 daily chart; and the IMF's monthly all-commodities price index, through FRED, for the
-long history and the comparison with Australian inflation.
+long history and the comparison with Australian inflation. The CRB index (from 1994) and the
+S&P GSCI (from 1984) are Yahoo daily closes.
 """
 
 # --- dependencies
@@ -17,6 +18,7 @@ import readabs as ra
 from mgplot.utilities import get_color_list
 
 from au_econ.charting.daily_prices import (
+    LEGEND,
     SOURCE_YAHOO,
     fetch_closes,
     frame_chart,
@@ -60,19 +62,48 @@ SOFTS = [
 ]
 
 # broad commodity indices
+BROAD_INDICES = [
+    ("^TRCCRB", "Refinitiv/CoreCommodity Commodity Research Bureau (CRB) Index", "Index points"),
+    ("^SPGSCI", "S&P Goldman Sachs Commodity Index (GSCI)", "Index points"),
+]
 BCOM_ETN = "DJP"  # iPath Bloomberg Commodity Index Total Return ETN
+COMPARED = {  # ticker: (legend label, full name)
+    "^TRCCRB": ("CRB", "CRB: Refinitiv/CoreCommodity CRB Index"),
+    "^SPGSCI": ("S&P GSCI", "S&P GSCI: S&P Goldman Sachs Commodity Index"),
+    BCOM_ETN: ("BCOM (DJP ETN)", "BCOM: Bloomberg Commodity Index, via the iPath ETN (DJP)"),
+}
+LONG_RUN = ("^TRCCRB", "^SPGSCI")  # price indices only: DJP's collateral interest and fees compound over decades
+DJP_NOTE = "DJP is total return: adds collateral interest, less fees. "
+REBASE = 100
+REBASE_LINE = {"y": REBASE, "color": "#555555", "linestyle": "--", "linewidth": 0.75}
 IMF_ALL_COMMODITIES = "PALLFNFINDEXM"  # FRED: IMF global price index of all commodities, monthly, 2016 = 100
 IMF_START = "1992-01-01"
 SOURCE_IMF = "IMF: PCPS (via FRED)"  # IMF Primary Commodity Prices
 SOURCE_RBA_FX = "RBA: F11.1"  # AUD/USD, which converts the commodity ETN to Australian dollars
 BCOM_AUD = "AUD BCOM"  # the commodity ETN priced in Australian dollars; no "$", which matplotlib reads as maths
+LAG_INDICES = {  # ticker: (title subject, label of the index in Australian dollars), in run order
+    BCOM_ETN: ("Bloomberg Commodities", BCOM_AUD),
+    "^TRCCRB": ("Commodity Research Bureau Index", "AUD CRB"),
+    "^SPGSCI": ("Goldman Sachs Commodities", "AUD GSCI"),
+}
 MONTHS_IN_YEAR, QUARTERS_IN_YEAR = 12, 4
 PERCENT = 100
 COMMODITY_SCALE = 10  # divides commodity price growth onto the CPI scale (it swings about 10-14 times as much)
 CPI_SHADE_ABOVE = 3.0  # per cent: the top of the RBA's target band
 CPI_SHADE = {"color": "goldenrod", "alpha": 0.18}
-COMMODITY_LABEL = f"Commodity prices YoY (IMF, monthly, divided by {COMMODITY_SCALE} for scale)"
+IMF_LABEL = "IMF all commodities"
+CPI_WIDTH, COMMODITY_WIDTH = 2.0, 1.0  # CPI highlighted against the four commodity lines
 CPI_LABEL = "AU CPI YoY (quarterly, SA)"
+TRIMMED_LABEL = "AU trimmed mean CPI YoY (quarterly, SA)"
+CPI_CHARTS = (  # (title subject, commodity lines, lfooter note, rfooter), one chart each
+    (
+        "Commodity Prices",
+        (IMF_LABEL, *(label for label, _ in COMPARED.values())),
+        "; DJP total return",
+        f"ABS: 6401.0; {SOURCE_IMF}; {SOURCE_YAHOO}",
+    ),
+    ("Commodity Research Bureau Index", (COMPARED["^TRCCRB"][0],), "", f"ABS: 6401.0; {SOURCE_YAHOO}"),
+)
 
 # lagged correlation of commodity index growth with CPI growth
 MAX_LEAD_MONTHS = 12
@@ -105,12 +136,14 @@ BREAKDOWN_LINE = {  # marks the first month the model's backtest error is no sma
 class FuturesData:
     """Daily closes by Yahoo ticker, the monthly IMF commodity index, CPI and AUD/USD.
 
-    CPI is the quarterly and monthly SA indexes; AUD/USD is US dollars per Australian dollar, monthly average.
+    CPI is the quarterly and monthly SA indexes, and the quarterly trimmed mean; AUD/USD is US dollars
+    per Australian dollar, monthly average.
     """
 
     closes: dict[str, pd.Series]
     imf_index: pd.Series
     cpi: pd.Series
+    trimmed_cpi: pd.Series
     monthly_cpi: pd.Series
     aud_usd: pd.Series
 
@@ -119,9 +152,11 @@ class FuturesData:
 def fetch() -> FuturesData:
     """Fetch every futures close and the commodity ETN (their full histories), the IMF index, CPI and AUD/USD."""
     tickers = [ticker for ticker, _, _ in METALS] + list(GRAINS) + [ticker for ticker, _, _ in SOFTS] + [BCOM_ETN]
+    tickers += [ticker for ticker, _, _ in BROAD_INDICES]
     imf = fred.get_series(IMF_ALL_COMMODITIES, IMF_START)
     imf.index = pd.PeriodIndex(imf.index, freq="M")
     cpi, _, _ = get_cpi("headline_sa")
+    trimmed_cpi, _, _ = get_cpi("trimmed")
     monthly_cpi, _, _ = get_monthly_cpi()
     aud_usd, _ = get_aud_usd_monthly_average()
     if aud_usd.empty:
@@ -130,18 +165,19 @@ def fetch() -> FuturesData:
         closes=fetch_closes(tickers, None),
         imf_index=imf.dropna(),
         cpi=cpi,
+        trimmed_cpi=trimmed_cpi,
         monthly_cpi=monthly_cpi,
         aud_usd=aud_usd,
     )
 
 
 # --- helpers
-def _monthly_closes(etn: pd.Series) -> pd.Series:
-    """Monthly average of the commodity ETN's daily closes."""
-    etn_index = etn.index
-    if not isinstance(etn_index, pd.PeriodIndex):
-        raise TypeError(f"{BCOM_ETN}: expected a daily PeriodIndex")
-    return etn.groupby(etn_index.asfreq("M")).mean()
+def _monthly_closes(closes: pd.Series) -> pd.Series:
+    """Monthly average of a commodity index's daily closes."""
+    closes_index = closes.index
+    if not isinstance(closes_index, pd.PeriodIndex):
+        raise TypeError("expected a daily PeriodIndex of closes")
+    return closes.groupby(closes_index.asfreq("M")).mean()
 
 
 def _in_aud(usd_prices: pd.Series, aud_usd: pd.Series) -> pd.Series:
@@ -154,9 +190,9 @@ def _in_aud(usd_prices: pd.Series, aud_usd: pd.Series) -> pd.Series:
     return usd_prices / rate
 
 
-def _yoy_pair(etn: pd.Series, monthly_cpi: pd.Series, aud_usd: pd.Series) -> tuple[pd.Series, pd.Series]:
-    """Year-on-year growth of the commodity ETN in Australian dollars (monthly average) and of monthly CPI."""
-    commodity_yoy = ra.percent_change(_in_aud(_monthly_closes(etn), aud_usd), MONTHS_IN_YEAR).dropna()
+def _yoy_pair(closes: pd.Series, monthly_cpi: pd.Series, aud_usd: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Year-on-year growth of a commodity index in Australian dollars (monthly average) and of monthly CPI."""
+    commodity_yoy = ra.percent_change(_in_aud(_monthly_closes(closes), aud_usd), MONTHS_IN_YEAR).dropna()
     cpi_yoy = ra.percent_change(monthly_cpi, MONTHS_IN_YEAR).dropna()
     return commodity_yoy, cpi_yoy
 
@@ -200,6 +236,29 @@ def _scenario_backtest(
                 errors[horizon].append(error)
                 no_change[horizon].append(still)
     return errors, no_change
+
+
+def _cpi_shade_spans(cpi_yoy: pd.Series) -> list[dict[str, object]]:
+    """Return axvspan dicts covering each unbroken run of quarters with CPI growth above CPI_SHADE_ABOVE."""
+    # the (first, last) quarters of each unbroken run with CPI growth above the threshold
+    runs: list[tuple[pd.Period, pd.Period]] = []
+    run_start: pd.Period | None = None
+    previous: pd.Period | None = None
+    for quarter, value in cpi_yoy.items():
+        if not isinstance(quarter, pd.Period):
+            raise TypeError("Expected a PeriodIndex")
+        if value > CPI_SHADE_ABOVE and run_start is None:
+            run_start = quarter
+        elif value <= CPI_SHADE_ABOVE and run_start is not None and previous is not None:
+            runs.append((run_start, previous))
+            run_start = None
+        previous = quarter
+    if run_start is not None and previous is not None:
+        runs.append((run_start, previous))
+    return [
+        {"xmin": first.asfreq("M", how="start"), "xmax": last.asfreq("M", how="end"), **CPI_SHADE}
+        for first, last in runs
+    ]
 
 
 def _aligned(
@@ -266,6 +325,43 @@ def commodity_index(data: FuturesData) -> None:
     )
 
 
+def broad_indices(data: FuturesData) -> None:
+    """Chart the CRB index and the S&P GSCI, one chart each."""
+    single_charts(data.closes, BROAD_INDICES, is_futures=False, recent_years=RECENT_YEARS, turning_points=True)
+
+
+def broad_indices_compared(data: FuturesData) -> None:
+    """Chart the broad indices rebased to 100 at each window's start, on the days all its series traded.
+
+    The long run is the LONG_RUN price indices over their common history; the last RECENT_YEARS
+    adds the BCOM ETN. Each chart's header gives its series' full names.
+    """
+    missing = [ticker for ticker in COMPARED if ticker not in data.closes]
+    if missing:
+        print(f"{', '.join(missing)}: no data, skipping the index comparison")
+        return
+    long_run = pd.DataFrame({ticker: data.closes[ticker] for ticker in LONG_RUN}).dropna()
+    everything = pd.DataFrame({ticker: data.closes[ticker] for ticker in COMPARED}).dropna()
+    _, recent_start = recent_starts(everything, RECENT_YEARS)
+    for number, (window, note) in enumerate(((long_run, ""), (everything.loc[recent_start:], DJP_NOTE))):
+        first = window.index[0]
+        if not isinstance(first, pd.Period):
+            raise TypeError("Expected a daily PeriodIndex")
+        mg.line_plot_finalise(
+            (window / window.iloc[0] * REBASE).rename(columns={t: COMPARED[t][0] for t in window.columns}),
+            title="Commodity Indexes: Rebased",
+            tag=str(number),
+            ylabel=f"Index ({first.strftime('%d-%b-%Y')} = {REBASE})",
+            xlabel=None,
+            legend=LEGEND,
+            annotate=True,
+            axhline=REBASE_LINE,
+            lheader="; ".join(COMPARED[ticker][1] for ticker in window.columns),
+            lfooter=f"Daily close. {note}Data to {last_day(window)}.",
+            rfooter=SOURCE_YAHOO,
+        )
+
+
 def commodity_index_history(data: FuturesData) -> None:
     """Chart the IMF all-commodities price index since 1992."""
     last = data.imf_index.dropna().index[-1]
@@ -283,109 +379,139 @@ def commodity_index_history(data: FuturesData) -> None:
 
 
 def commodities_vs_cpi(data: FuturesData) -> None:
-    """Commodity price growth (scaled) against Australian CPI growth, shading CPI above 3 per cent."""
-    commodity_yoy = ra.percent_change(data.imf_index, MONTHS_IN_YEAR)
-    commodity_yoy = commodity_yoy.dropna() / COMMODITY_SCALE
-    cpi_yoy = ra.percent_change(data.cpi, QUARTERS_IN_YEAR).dropna()
-    cpi_yoy.index = pd.PeriodIndex(cpi_yoy.index, freq="Q")
-    cpi_monthly = pd.Series(cpi_yoy.to_numpy(), index=cpi_yoy.index.asfreq("M", how="E"), name=CPI_LABEL)
-    start = commodity_yoy.index[0]
-    frame = pd.DataFrame({COMMODITY_LABEL: commodity_yoy, CPI_LABEL: cpi_monthly})
-    frame = frame[frame.index >= start].dropna(how="all")
-    # the (first, last) quarters of each unbroken run with CPI growth above the threshold
-    runs: list[tuple[pd.Period, pd.Period]] = []
-    run_start: pd.Period | None = None
-    previous: pd.Period | None = None
-    for quarter, value in cpi_yoy[cpi_yoy.index.asfreq("M", how="E") >= start].items():
-        if not isinstance(quarter, pd.Period):
-            raise TypeError("Expected a PeriodIndex")
-        if value > CPI_SHADE_ABOVE and run_start is None:
-            run_start = quarter
-        elif value <= CPI_SHADE_ABOVE and run_start is not None and previous is not None:
-            runs.append((run_start, previous))
-            run_start = None
-        previous = quarter
-    if run_start is not None and previous is not None:
-        runs.append((run_start, previous))
-    spans = [
-        {"xmin": first.asfreq("M", how="start"), "xmax": last.asfreq("M", how="end"), **CPI_SHADE}
-        for first, last in runs
-    ]
-    mg.line_plot_finalise(
-        frame,
-        title="Commodity Prices vs Australian CPI: Year-on-Year",
-        ylabel="Per cent",
-        xlabel=None,
-        legend={"loc": "upper left", "fontsize": "x-small"},
-        annotate=True,
-        rounding=1,
-        dropna=True,
-        y0=True,
-        axvspan=spans,
-        lfooter=f"CPI plotted at quarter-end months. Shaded: CPI YoY above {CPI_SHADE_ABOVE:.0f}%.",
-        rfooter=f"{SOURCE_IMF}; ABS: 6401.0",
+    """Commodity price growth (scaled) against headline and trimmed mean CPI growth, shading headline above 3%.
+
+    One chart for each CPI_CHARTS entry, with its commodity lines: US dollar monthly averages.
+    The trimmed mean shares the headline colour, dashed.
+    """
+    monthly = {IMF_LABEL: data.imf_index}
+    for ticker, (label, _) in COMPARED.items():
+        if ticker not in data.closes:
+            print(f"{ticker}: no data, left out of the CPI comparison")
+            continue
+        monthly[label] = _monthly_closes(data.closes[ticker])
+    commodity_yoy = (
+        pd.DataFrame({name: ra.percent_change(prices, MONTHS_IN_YEAR) for name, prices in monthly.items()})
+        / COMMODITY_SCALE
     )
+    # each CPI measure's YoY growth, quarterly, and plotted at quarter-end months
+    quarterly: dict[str, pd.Series] = {}
+    at_quarter_end: dict[str, pd.Series] = {}
+    for label, index in ((CPI_LABEL, data.cpi), (TRIMMED_LABEL, data.trimmed_cpi)):
+        yoy = ra.percent_change(index, QUARTERS_IN_YEAR).dropna()
+        quarters = pd.PeriodIndex(yoy.index, freq="Q")
+        yoy.index = quarters
+        quarterly[label] = yoy
+        at_quarter_end[label] = pd.Series(yoy.to_numpy(), index=quarters.asfreq("M", how="E"))
+    cpi_yoy = quarterly[CPI_LABEL]
+    cpi_quarters = cpi_yoy.index
+    if not isinstance(cpi_quarters, pd.PeriodIndex):
+        raise TypeError("Expected a quarterly PeriodIndex")
+    cpi_monthly = pd.DataFrame(at_quarter_end)
+    for subject, lines, note, sources in CPI_CHARTS:
+        present = [line for line in lines if line in commodity_yoy.columns]
+        if not present:
+            print(f"{subject}: no commodity data, skipping the CPI comparison")
+            continue
+        first_line, *rest = present
+        start = commodity_yoy[first_line].dropna().index[0]
+        # the first commodity line and CPI first, keeping their colours from the chart's IMF-only form;
+        # the trimmed mean last
+        frame = pd.concat(
+            [
+                commodity_yoy[[first_line]],
+                cpi_monthly[[CPI_LABEL]],
+                commodity_yoy[rest],
+                cpi_monthly[[TRIMMED_LABEL]],
+            ],
+            axis=1,
+        )
+        frame = frame[frame.index >= start].dropna(how="all")
+        palette = get_color_list(len(frame.columns) - 1)
+        colors = [*palette, palette[1]]  # the trimmed mean in the headline colour
+        spans = _cpi_shade_spans(cpi_yoy[cpi_quarters.asfreq("M", how="E") >= start])
+        mg.line_plot_finalise(
+            frame,
+            title=f"{subject} vs Australian CPI: Year-on-Year",
+            ylabel=f"Percent growth (Commodities \N{DIVISION SIGN} {COMMODITY_SCALE})",
+            xlabel=None,
+            width=[CPI_WIDTH if column in quarterly else COMMODITY_WIDTH for column in frame.columns],
+            color=colors,
+            style=["--" if column == TRIMMED_LABEL else "-" for column in frame.columns],
+            legend={"loc": "upper left", "fontsize": "x-small", "ncol": 2},
+            annotate=True,
+            rounding=1,
+            dropna=True,
+            y0=True,
+            axvspan=spans,
+            lfooter=(
+                f"Australia. Seas adj. CPI at qtr-end. Commodities USD, monthly avg{note}. "
+                f"Shaded: CPI above {CPI_SHADE_ABOVE:.0f}%."
+            ),
+            rfooter=sources,
+        )
 
 
 def commodity_cpi_lags(data: FuturesData) -> None:
-    """Chart the correlation of BCOM growth in A$, led 0 to 12 months, with Australian CPI growth."""
-    if BCOM_ETN not in data.closes:
-        print(f"{BCOM_ETN}: no data, skipping")
-        return
-    commodity_yoy, cpi_yoy = _yoy_pair(data.closes[BCOM_ETN], data.monthly_cpi, data.aud_usd)
-    overlap = pd.concat([commodity_yoy, cpi_yoy], axis=1).dropna().index
-    print(f"{BCOM_ETN} vs CPI lagged correlations, {overlap[0]} to {overlap[-1]}:")
-    # one line per period, for the YoY rates and for their monthly changes; each legend label is
-    # the least-squares fit of CPI on commodities at that line's peak lead
-    columns: dict[str, pd.Series] = {}
-    colors: list[str] = []
-    styles: list[str] = []
-    for differenced in (False, True):
-        mark = DIFFERENCED if differenced else ""
-        commodity = commodity_yoy.diff().dropna() if differenced else commodity_yoy
-        cpi = cpi_yoy.diff().dropna() if differenced else cpi_yoy
-        period_colors = get_color_list(len(LAG_PERIODS))
-        for (label, (first, last)), color in zip(LAG_PERIODS.items(), period_colors, strict=True):
-            correlation = pd.Series(
-                [
-                    _aligned(commodity, cpi, lead, first, last).corr().iloc[0, 1]
-                    for lead in range(MAX_LEAD_MONTHS + 1)
-                ]
-            )
-            peak = correlation.idxmax()
-            if not isinstance(peak, (int, np.integer)):
-                raise TypeError(f"{label}: expected an integer lead, got {peak!r}")
-            lead = int(peak)
-            pair = _aligned(commodity, cpi, lead, first, last)
-            slope, intercept = np.polyfit(pair.iloc[:, 0], pair.iloc[:, 1], 1)
-            name = (
-                f"{label}: {mark}CPI = {intercept:.2f} + {slope:.3f} {mark}{BCOM_AUD}(t-{lead}), "
-                f"$R^2$ {correlation.max() ** 2:.2f}, n={len(pair)}"
-            )
-            print(name, correlation.round(2).tolist())
-            columns[name] = correlation
-            colors.append(color)
-            styles.append(LINE_STYLES[differenced])
-    correlations = pd.DataFrame(columns)
-    mg.line_plot_finalise(
-        correlations,
-        title="Bloomberg Commodities Leading Australian CPI",
-        ylabel="Correlation",
-        xlabel="Months by which commodity growth leads CPI",
-        color=colors,
-        style=styles,
-        legend={"loc": "lower left", "fontsize": "x-small"},
-        ylim=CORRELATION_LIMITS,
-        annotate=True,
-        rounding=2,
-        y0=True,
-        lfooter=(
-            f"Australia. Seas adj. YoY growth. {DIFFERENCED}: monthly change. "
-            f"{BCOM_AUD} ({BCOM_ETN}); CPI interp. pre-2017. "
-            f"{overlap[0].year} to {overlap[-1].year}."
-        ),
-        rfooter=f"ABS: 6401.0, 6484.0; {SOURCE_RBA_FX}; {SOURCE_YAHOO}",
-    )
+    """Chart, for each LAG_INDICES index, the correlation of its A$ growth, led 0 to 12 months, with CPI growth."""
+    for ticker, (subject, aud_label) in LAG_INDICES.items():
+        if ticker not in data.closes:
+            print(f"{ticker}: no data, skipping")
+            continue
+        commodity_yoy, cpi_yoy = _yoy_pair(data.closes[ticker], data.monthly_cpi, data.aud_usd)
+        overlap = pd.concat([commodity_yoy, cpi_yoy], axis=1).dropna().index
+        print(f"{ticker} vs CPI lagged correlations, {overlap[0]} to {overlap[-1]}:")
+        # one line per period, for the YoY rates and for their monthly changes; each legend label is
+        # the least-squares fit of CPI on commodities at that line's peak lead
+        columns: dict[str, pd.Series] = {}
+        colors: list[str] = []
+        styles: list[str] = []
+        for differenced in (False, True):
+            mark = DIFFERENCED if differenced else ""
+            commodity = commodity_yoy.diff().dropna() if differenced else commodity_yoy
+            cpi = cpi_yoy.diff().dropna() if differenced else cpi_yoy
+            period_colors = get_color_list(len(LAG_PERIODS))
+            for (label, (first, last)), color in zip(LAG_PERIODS.items(), period_colors, strict=True):
+                correlation = pd.Series(
+                    [
+                        _aligned(commodity, cpi, lead, first, last).corr().iloc[0, 1]
+                        for lead in range(MAX_LEAD_MONTHS + 1)
+                    ]
+                )
+                peak = correlation.idxmax()
+                if not isinstance(peak, (int, np.integer)):
+                    raise TypeError(f"{label}: expected an integer lead, got {peak!r}")
+                lead = int(peak)
+                pair = _aligned(commodity, cpi, lead, first, last)
+                slope, intercept = np.polyfit(pair.iloc[:, 0], pair.iloc[:, 1], 1)
+                name = (
+                    f"{label}: {mark}CPI = {intercept:.2f} + {slope:.3f} {mark}{aud_label}(t-{lead}), "
+                    f"$R^2$ {correlation.max() ** 2:.2f}, n={len(pair)}"
+                )
+                print(name, correlation.round(2).tolist())
+                columns[name] = correlation
+                colors.append(color)
+                styles.append(LINE_STYLES[differenced])
+        correlations = pd.DataFrame(columns)
+        mg.line_plot_finalise(
+            correlations,
+            title=f"{subject} Leading Australian CPI",
+            ylabel="Correlation",
+            xlabel="Months by which commodity growth leads CPI",
+            color=colors,
+            style=styles,
+            legend={"loc": "lower left", "fontsize": "x-small"},
+            ylim=CORRELATION_LIMITS,
+            annotate=True,
+            rounding=2,
+            y0=True,
+            lfooter=(
+                f"Australia. Seas adj. YoY growth. {DIFFERENCED}: monthly change. "
+                f"{aud_label} ({ticker}); CPI interp. pre-2017. "
+                f"{overlap[0].year} to {overlap[-1].year}."
+            ),
+            rfooter=f"ABS: 6401.0, 6484.0; {SOURCE_RBA_FX}; {SOURCE_YAHOO}",
+        )
 
 
 def cpi_scenario(data: FuturesData) -> None:
@@ -490,6 +616,8 @@ CHARTS = (
     (grains, ()),
     (softs, ()),
     (commodity_index, ()),
+    (broad_indices, ()),
+    (broad_indices_compared, ()),
     (commodity_index_history, ()),
     (commodities_vs_cpi, ()),
     (commodity_cpi_lags, ()),

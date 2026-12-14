@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 SOURCE_YAHOO = "Yahoo"
 LEGEND = {"loc": "best", "fontsize": "x-small"}
+SATURDAY = 5  # day_of_week: Monday is 0
 
 
 def last_day(data: pd.DataFrame | pd.Series) -> str:
@@ -24,13 +25,21 @@ def last_day(data: pd.DataFrame | pd.Series) -> str:
 
 
 def fetch_closes(tickers: list[str], start: str | None) -> dict[str, pd.Series]:
-    """Fetch each ticker's daily close from start (all of it if None); a ticker with no data is left out."""
+    """Fetch each ticker's daily close from start (all of it if None); a ticker with no data is left out.
+
+    Weekend rows are dropped: Yahoo dates a futures session still trading on Sunday evening
+    (US time) to that Sunday.
+    """
     closes = {}
     for ticker in tickers:
         try:
-            closes[ticker] = yahoo.get_close(ticker, start)
+            close = yahoo.get_close(ticker, start)
         except ValueError as error:
             print(f"{ticker}: {error}")
+            continue
+        if not isinstance(close.index, pd.PeriodIndex):
+            raise TypeError(f"{ticker}: expected a daily PeriodIndex")
+        closes[ticker] = close[close.index.day_of_week < SATURDAY]
     return closes
 
 

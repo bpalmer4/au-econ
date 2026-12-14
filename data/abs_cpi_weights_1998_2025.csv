@@ -1,0 +1,21 @@
+# ABS CPI weights, weighted average of eight capital cities: each component's percentage
+# contribution to the All groups CPI in the link quarter; the weights apply from the next quarter.
+# 13th to 17th series: 6431.0 Consumer Price Index, Historical Weighting Patterns, 1948-2017,
+# tables 13 to 17. Annual re-weights: Consumer Price Index, Weighting Pattern, 2025, table 5
+# (labelled there "2019 weights" for link 2018Q3 to "2025 weights" for link 2024Q4).
+# Columns are named as the 6401.0 index series. 13th series: "Gas" 0.69 and "Other household
+# fuel" 0.14 are summed; "House purchase" is New dwelling purchase by owner-occupiers.
+# The 2026 re-weight was postponed to January 2027.
+link,weights,Food and non-alcoholic beverages,Transport,Automotive fuel,Electricity,Gas and other household fuels,Rents,New dwelling purchase by owner-occupiers
+1998Q2,13th series,19.19,14.13,4.04,1.78,0.83,5.80,6.88
+2000Q2,14th series,17.72,15.25,4.25,1.66,0.70,5.60,7.86
+2005Q2,15th series,15.44,13.11,3.78,1.63,0.70,5.22,7.87
+2011Q2,16th series,16.84,11.55,3.55,1.99,0.72,6.71,8.67
+2017Q3,17th series,16.09,10.32,2.78,2.17,0.87,7.22,7.78
+2018Q3,2019 weights,15.76,10.48,3.24,2.54,0.94,7.10,8.05
+2019Q3,2020 weights,15.75,10.68,3.57,2.63,0.97,6.84,7.84
+2020Q3,2021 weights,17.35,10.19,3.16,2.80,0.97,6.80,8.49
+2021Q3,2022 weights,16.76,10.58,3.28,2.52,0.97,6.23,8.67
+2022Q3,2023 weights,17.18,10.99,3.61,2.22,0.98,5.75,8.62
+2023Q4,2024 weights,17.15,11.42,3.73,2.36,0.98,6.03,8.07
+2024Q4,2025 weights,17.4394,11.4459,3.3469,1.8353,0.9616,6.6129,7.5927

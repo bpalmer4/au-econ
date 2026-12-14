@@ -5,7 +5,7 @@ WPI, deflators, unemployment, nominal GDP, rents, wages and household income.
 """
 
 # --- dependencies
-from au_econ.releases.abs.consumer_price_index_6401 import classes, measures, related
+from au_econ.releases.abs.consumer_price_index_6401 import classes, contributions, measures, related
 from au_econ.sources.abs import AbsRelease, fetch_release
 
 # --- module contract
@@ -24,4 +24,4 @@ def fetch() -> AbsRelease:
 
 
 # --- table of contents, in run order
-CHARTS = (*measures.CHARTS, *classes.CHARTS, *related.CHARTS)
+CHARTS = (*measures.CHARTS, *contributions.CHARTS, *classes.CHARTS, *related.CHARTS)
