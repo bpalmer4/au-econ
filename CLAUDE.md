@@ -21,8 +21,8 @@ uv run run.py --all             # everything
 uv run run.py --all --check     # test run into scratch/check/; CHARTS/ untouched
 uv run tools/quote.py [ticker] [market] [period] [interval] [--raw]   # one Yahoo price chart into CHARTS/quote/; defaults NVDA US 2y 1d, dividend-adjusted
 ```
-Each module writes to `CHARTS/<first release name> - <TITLE>/`; a topic run writes to
-`CHARTS/<topic>/<first release name> - <TITLE>/`. A full run of a module
+Each module writes to `CHARTS/<first release name> - <TITLE>/`, whether run by release name,
+by topic or with `--all`. A full run of a module
 clears its folder only after `fetch()` succeeds, so an unreachable source keeps the old
 charts; a `--charts` run clears nothing. API keys live in `KEYS/`, downloads are cached in
 `CACHE/` (both gitignored). The user-facing guides are `README.md` (how-to) and

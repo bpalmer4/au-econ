@@ -1,10 +1,9 @@
 """Find chart modules, select them by run set and chart name, and run them (`run.py`).
 
-One run set per command, and it names the folder the charts go in: a release run (or
---all) writes each module to CHARTS/<first release name> - <TITLE>/, a topic run to
-CHARTS/<topic>/<first release name> - <TITLE>/. A full run first deletes every image in the
-folder it is about to fill (for a topic, the whole topic folder). A `--charts` run
-deletes nothing, so the charts it does not redraw survive.
+One run set per command: a release name, a topic or --all. Each module writes to
+CHARTS/<first release name> - <TITLE>/, whichever run set selected it. A full run first
+deletes every image in the folder it is about to fill. A `--charts` run deletes nothing,
+so the charts it does not redraw survive.
 """
 
 import argparse
@@ -39,7 +38,8 @@ PACKAGE_PREFIX = "au_econ."
 # TITLE and CHARTS too; the files inside a large release's subpackage define only CHARTS,
 # so they are not picked up
 CONTRACT_MARKERS = ("RELEASE", "fetch")
-# release names and topics become folder names, so each must be one safe path component
+# a module's first release name starts its folder name, so it must be safe in a path;
+# topics follow the same pattern
 RUN_SET_NAME = re.compile(r"[a-z0-9][a-z0-9._-]*")
 # TITLE is the readable part of a folder name; Finder shows ":" and "/" as each other
 TITLE_FORBIDDEN = frozenset("/:")
@@ -372,26 +372,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     plan = _plan(name, wanted=wanted, modules=modules)
     if plan is None:
         return EXIT_REFUSED
-    topic = name if name in TOPICS else None
-    return _execute(plan, topic, full=not wanted, check=args.check)
+    return _execute(plan, full=not wanted, check=args.check)
 
 
-def _execute(
-    plan: list[tuple[ChartModule, tuple[Chart, ...]]], topic: str | None, *, full: bool, check: bool
-) -> int:
+def _execute(plan: list[tuple[ChartModule, tuple[Chart, ...]]], *, full: bool, check: bool) -> int:
     """Run the planned modules into CHARTS/ (or the check folder); return the exit code."""
     root = paths.CHECK_DIR if check else paths.CHARTS_DIR
     if check:  # each check starts clean, so what is there afterwards is this run's work
         _clear_images(root)
-    base = root / topic if topic else root  # a topic run writes under <root>/<topic>/
-    if full and topic and base.is_dir():
-        # the images of modules that have left the topic, so they leave nothing behind
-        current = {module.folder_name for module, _charts in plan}
-        for folder in base.iterdir():
-            if folder.is_dir() and folder.name not in current:
-                _clear_images(folder)
     results = [
-        (module, len(charts), _run_module(module, charts, base / module.folder_name, clear=full))
+        (module, len(charts), _run_module(module, charts, root / module.folder_name, clear=full))
         for module, charts in plan
     ]
     if check:

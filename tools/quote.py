@@ -53,9 +53,13 @@ LINE_WIDTH = 1.0  # points: indicator lines kept thin over the candles (rather t
 UP_COLOR, DOWN_COLOR = "#2ca02c", "#d62728"  # the candles' green and red, for the MACD histogram
 BASIS = {True: "Adjusted for dividends.", False: "Not adjusted for dividends."}  # by adjusted
 INDEX_TYPE, INDEX_UNIT = "INDEX", "Index points"  # Yahoo quoteType of an index, and its y-axis unit
-# an index's first value each day is struck before its stocks trade, so Yahoo's daily (and so
-# weekly) open is the prior close, and the high/low reach to it; intraday bars start later
-INDEX_OPEN_NOTE = " Index open is prior close."
+EQUITY_TYPE = "EQUITY"  # Yahoo quoteType of a company's shares
+# some indexes (the ASX's and the FTSE 100, not the US ones) have their first value each day struck
+# before their stocks trade, so Yahoo's daily (and so weekly) open is usually the prior close, and
+# the high/low reach to it; intraday bars start later. The charted bars show which: the note is
+# given when the median gap from the prior close to the open is under SAME_PRICE
+INDEX_OPEN_NOTE = " Index open is usually prior close."
+SAME_PRICE = 0.0001  # a share of the price: 0.01%
 MARKET_SUFFIX = {"US": "", "ASX": ".AX", "LSE": ".L", "TSX": ".TO", "HK": ".HK", "TYO": ".T"}
 PERIOD_FREQ = {  # Yahoo bar size: PeriodIndex frequency
     "1m": "min",
@@ -81,6 +85,21 @@ def padded_limits(low: float, high: float) -> tuple[float, float]:
     """Return y-limits a margin beyond low and high."""
     margin = YLIM_MARGIN * (high - low)
     return low - margin, high + margin
+
+
+def leading_placeholders(history: pd.DataFrame) -> pd.Series:
+    """Mark the run of bars with no volume and no price movement at the start of the data.
+
+    They are placeholders, such as the offer price before a listing's first trade, not market prices.
+    """
+    open_, high, low, close = (history[column] for column in OHLC)
+    flat = (open_ == high) & (high == low) & (low == close)
+    return (flat & (history["Volume"] == 0)).cummin()
+
+
+def offer_price(history: pd.DataFrame) -> float | None:
+    """Return a new listing's offer price, from the placeholder that opens its bars; None without one."""
+    return float(history["Close"].iloc[0]) if leading_placeholders(history).iloc[0] else None
 
 
 options = [arg for arg in sys.argv[1:] if arg.startswith("--")]
@@ -126,19 +145,16 @@ except ValueError:
         bars = yahoo.get_history(symbol, start.strftime("%Y-%m-%d"), interval, adjusted=adjusted)
     except ValueError:
         sys.exit(f"Yahoo Finance has no {interval} prices for {symbol} over {period}")
-# a run of bars with no volume and no price movement at the start of the data is a placeholder
-# (e.g. the offer price before a listing's first trade), not a market price; later flat
-# zero-volume bars are real and kept (an index unchanged for a bar, the ASX pre-close from
-# 16:02 to 16:08 before the 16:10 closing auction), as are bars that move
+# leading placeholder bars are left out of the chart; later flat zero-volume bars are real and
+# kept (an index unchanged for a bar, the ASX pre-close from 16:02 to 16:08 before the 16:10
+# closing auction), as are bars that move
 # Known issue (Nov 2026): Yahoo reports zero volume on every intraday bar of an index (^AXJO),
 # so when an index's first bar is unchanged it is taken for a placeholder and drawn as an
 # "Offer price" line. Separately, Yahoo
 # sometimes omits bars altogether (no ASX bars 10:57-11:13 on 23 Nov 2026, every ticker, no
 # reported outage); a session-boundary line marks each such gap.
-flat = (bars["Open"] == bars["High"]) & (bars["High"] == bars["Low"]) & (bars["Low"] == bars["Close"])
-placeholder = (flat & (bars["Volume"] == 0)).cummin()  # only the leading run
-ohlc = bars.loc[~placeholder, OHLC]  # with the warm-up history, for the indicators
-offer = float(bars["Close"].iloc[0]) if placeholder.iloc[0] else None  # a new listing's offer price
+ohlc = bars.loc[~leading_placeholders(bars), OHLC]  # with the warm-up history, for the indicators
+offer = offer_price(bars)
 
 info = yahoo.get_info(symbol)
 long_name, short_name = info.get("longName"), info.get("shortName")
@@ -180,6 +196,13 @@ basis = f"{BASIS[adjusted]} " if paid else ""  # without a dividend, adjusted an
 first, last = float(close.iloc[0]), float(close.iloc[-1])
 first_trade = info.get("firstTradeDateMilliseconds")  # Unix ms; absent for some indices and FX pairs
 listed_in_chart = isinstance(first_trade, int) and pd.Timestamp(first_trade, unit="ms") > start
+# a daily or weekly bar starts at the first real trade, so the offer price of a share listed
+# inside the chart is read from its first hourly bars, where Yahoo still keeps them
+if offer is None and listed_in_chart and interval not in INTRADAY and info.get("quoteType") == EQUITY_TYPE:
+    try:
+        offer = offer_price(yahoo.get_history(symbol, f"{local[0]:%Y-%m-%d}", "1h", adjusted=adjusted))
+    except ValueError:
+        print(f"Yahoo Finance keeps no hourly bars from {symbol}'s listing: no offer price")
 # intraday, the change runs from the first bar's close, named by that bar (an intraday period
 # reaches back past its own length, e.g. 1d to midnight yesterday); otherwise a listing inside
 # the chart, or a start date, is named by its first day
@@ -191,7 +214,9 @@ else:
     span = f"over {period}"
 change = f"Change {span}: {last / first - 1:+.1%}."
 clock = f"{zone}. "
-index_open = INDEX_OPEN_NOTE if info.get("quoteType") == INDEX_TYPE and interval not in INTRADAY else ""
+open_gap = float((ohlc["Open"][in_chart] / close.shift() - 1).abs().median())  # NaN, so no note, with one bar
+opens_at_close = info.get("quoteType") == INDEX_TYPE and interval not in INTRADAY and open_gap < SAME_PRICE
+index_open = INDEX_OPEN_NOTE if opens_at_close else ""
 lfooter = f"{INTERVAL_WORDS.get(interval, interval + ' bars')}. {clock}{basis}{change}{index_open}"
 # --- indicators from the full history, then the charted rows; the moving averages are
 # recalibrated with the prices they overlay, the MACD (already a percentage) is not

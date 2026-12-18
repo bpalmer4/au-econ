@@ -130,11 +130,8 @@ Every module in `releases/` and `topics/` follows the same contract (section 5).
 
 ### Where the charts go
 
-- A release or `--all` run: `CHARTS/<first release name> - <TITLE>/`, e.g.
-  `CHARTS/6202 - Labour Force/`.
-- A topic run: `CHARTS/<topic>/<first release name> - <TITLE>/`, e.g.
-  `CHARTS/jobs/6202 - Labour Force/`. On a full topic run, folders in `CHARTS/<topic>/`
-  that belong to no module in the topic (a module that has since left it) are emptied.
+- Each module has one folder, `CHARTS/<first release name> - <TITLE>/`, e.g.
+  `CHARTS/6202 - Labour Force/`. A release run, a topic run and `--all` all write there.
 - Large modules write some charts into subfolders (`mg.chart_subdir("States")`).
 
 ### The check run (`--check`)

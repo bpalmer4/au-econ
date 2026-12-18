@@ -33,16 +33,14 @@ uv run run.py rba-fx --charts long_run_exchange_rates   # just these charts; the
 uv run run.py --all             # everything (takes a while)
 ```
 
-Charts land in `CHARTS/<release> - <title>/`, or `CHARTS/<topic>/<release> - <title>/`
-for a topic run.
+Charts land in `CHARTS/<release> - <title>/`, for a topic run too.
 
 What a run does to your existing charts:
 - A full run of a module first fetches its data. **Only if that succeeds** does it delete
   the module's old images and draw new ones. If a source cannot be reached, the old charts
   stay where they were.
 - A `--charts` run deletes nothing; it redraws only the charts you named.
-- A full topic run also empties folders in `CHARTS/<topic>/` that belong to modules no
-  longer in the topic.
+- A full topic run does the same for each module in the topic, and touches no others.
 
 The summary at the end says `ok` or `FAIL` for each module, with the reason for each
 failure.
@@ -88,7 +86,9 @@ later. Bars with no volume and no price movement at the start of the data,
 such as the offer price Yahoo shows before a new listing's first trade, are left out of the
 chart (later flat bars, such as the ASX pre-close before the 16:10 closing auction, are kept);
 when that bar opens the series, the offer price is drawn as a dashed reference line and
-the footer adds the return on it. The
+the footer adds the return on it. Daily and weekly bars start at the first trade, so for a share
+listed inside the chart the offer price is read from its hourly bars, which Yahoo keeps for
+730 days. The
 chart is saved to `CHARTS/quote/` and its path printed. A period other than 2y, an interval
 other than 1d, and each option add a tag to the file name (`...-34d.png`, `...-34d-1h.png`), so
 charts of one symbol over different spans or bar sizes sit side by side; rerunning the same
