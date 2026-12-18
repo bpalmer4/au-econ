@@ -20,7 +20,7 @@ import requests
 import sdmxabs as sa
 from readabs.get_abs_links import get_abs_links
 
-from au_econ.sources.http_cache import HttpError, get_file, get_recent
+from au_econ.sources.http_cache import RECENT_MAX_AGE, HttpError, get_file, get_recent
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,6 +56,11 @@ ROTATION_MEASURES = (  # (row label keyword, measure), checked in order: full-ti
     ("employ", "Employment to population ratio"),  # one release spells it "employement"
 )
 REPLACED, INCOMING, OUTGOING, ESTIMATE = "Replaced", "Incoming", "Outgoing", "Estimate"
+
+# Leading Indicator of Net Overseas Migration: in the tables of an ABS article (not in any workbook)
+NOM_INDICATOR_PAGE = f"{ABS_SITE}/articles/introducing-leading-indicator-net-overseas-migration"
+NOM_INDICATOR = "Leading Indicator of NOM"
+NOM_ANNUAL_COLUMN = "Final NOM"  # only the annual table has this column beside the indicator
 
 
 @dataclass(frozen=True)
@@ -284,3 +289,31 @@ def get_rotation_groups() -> pd.DataFrame:
     report: there was no outgoing group in July 2026, so August 2026 has no replaced group.
     """
     return _rotation_groups().copy()
+
+
+@cache
+def _nom_leading_indicator() -> pd.Series:
+    """Read the annual Leading Indicator of NOM from the ABS article's table (cached; not for mutation)."""
+    page = get_recent(NOM_INDICATOR_PAGE, None, "abs", RECENT_MAX_AGE, headers=HEADERS, fallback=True)
+    found = [
+        table
+        for table in pd.read_html(io.StringIO(page.decode()))
+        if {NOM_INDICATOR, NOM_ANNUAL_COLUMN} <= set(table.columns)
+    ]
+    if len(found) != 1:
+        raise ValueError(f"ABS {NOM_INDICATOR_PAGE}: expected one annual NOM table, found {len(found)}")
+    table = found[0]
+    quarters = pd.PeriodIndex(pd.to_datetime(table.iloc[:, 0], format="%b %Y"), freq="Q-DEC")
+    indicator = pd.Series(table[NOM_INDICATOR].to_numpy(dtype=float), index=quarters, name=NOM_INDICATOR).dropna()
+    if indicator.empty:
+        raise ValueError(f"ABS {NOM_INDICATOR_PAGE}: no {NOM_INDICATOR} values")
+    return indicator
+
+
+def get_nom_leading_indicator() -> pd.Series:
+    """Return the ABS Leading Indicator of Net Overseas Migration: quarterly, persons over the year.
+
+    The article of 17 December 2026 gives one quarter, 2026Q3. The ABS says the indicator becomes
+    a regular quarterly product on 18 March 2027; this reads the article only.
+    """
+    return _nom_leading_indicator().copy()

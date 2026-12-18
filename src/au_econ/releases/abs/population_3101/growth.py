@@ -33,6 +33,7 @@ from au_econ.series.nom import (
     get_population_growth_proxy,
 )
 from au_econ.series.population import get_erp
+from au_econ.sources.abs import get_nom_leading_indicator
 
 # --- constants
 RECENT = (0, -RECENT_MONTHS)
@@ -50,6 +51,7 @@ NOM_LABEL = "Net Overseas Migration (4Q rolling sum)"
 PROXY_LABEL = "Net Arrivals Proxy (12m net, 25-term HMA)"
 NET_MIGRATION_LABEL = "Net Migration (ERP growth less natural increase)"
 NOM, NATURAL_INCREASE = "Net Overseas Migration", "Natural Increase"
+INDICATOR_COLOUR = "crimson"  # stands out where it runs on from the dark blue official line
 CIV15_SHARE_LABELS = ("Migration 15+", "Counting child migrants turning 15")
 ROLLING_LFOOTER = "Australia. Original series. Rolling 4-quarter sums. Natural increase = births - deaths. "
 
@@ -371,11 +373,13 @@ def _forward_proxy_chart(
     title: str,
     rheader: str,
     lfooter: str,
+    indicator: pd.Series | None = None,
 ) -> None:
     """Chart a 6202-based forward proxy against its official series, full history and recent.
 
     The proxy is split at the last complete civ15 quarter, so the part-quarter estimate plots
-    as its own dotted segment with its own end label.
+    as its own dotted segment with its own end label. An indicator, where given, is a further
+    solid line in its own colour, named by the series.
     """
     frame = pd.DataFrame(
         {
@@ -384,13 +388,17 @@ def _forward_proxy_chart(
             "6202 Proxy: Part-quarter Estimate": proxy.loc[last_complete:],  # overlaps, so the tail joins
         }
     )
+    width, style, color = [2, 1.5, 1.5], ["-", "--", ":"], _official_and_proxy_colors()
+    if indicator is not None:
+        frame[indicator.name] = indicator
+        width, style, color = [*width, 2], [*style, "-"], [*color, INDICATOR_COLOUR]
     multi_start(
         frame,
         function=line_plot_finalise,
         starts=quarterly_plot_times,
-        width=[2, 1.5, 1.5],
-        style=["-", "--", ":"],
-        color=_official_and_proxy_colors(),  # the estimate shares the proxy colour
+        width=width,
+        style=style,
+        color=color,  # the estimate shares the proxy colour
         annotate=True,
         rounding=0,
         near_end=0.0,  # each label at its own line end, with a leader back to it
@@ -419,6 +427,32 @@ def nom_forward_proxy(_data: PopulationData) -> None:
         rheader="Proxy = civ15 growth - 15yo ageing-in + 15+ deaths + child migration",
         lfooter="Australia. Grey line marks last official NOM. "
         "Child migration held at its recent share of growth. Final quarter is an estimate. ",
+    )
+
+
+def nom_leading_indicator(_data: PopulationData) -> None:
+    """Chart the ABS Leading Indicator of NOM with official NOM and the 6202-based forward proxy.
+
+    The indicator's line starts from official NOM in the quarter before its first, so it shows
+    as a step on from the official series.
+    """
+    proxy, nom, last_official, last_complete = get_nom_forward_proxy()
+    indicator = get_nom_leading_indicator() / THOUSAND
+    first, last = indicator.index[0], indicator.index[-1]
+    print(f"ABS NOM leading indicator: latest {last}, {indicator.iloc[-1]:,.0f}; official NOM to {last_official}")
+    if last <= last_official:
+        print("Caution: official NOM has caught up with the ABS leading indicator; look for a newer ABS source")
+    _forward_proxy_chart(
+        nom,
+        proxy,
+        last_official,
+        last_complete,
+        official_label="Official NOM (3101.0)",
+        title="Net Overseas Migration: ABS Indicator and 6202 Proxy",
+        rheader="Proxy = civ15 growth - 15yo ageing-in + 15+ deaths + child migration",
+        lfooter="Australia. Grey line marks last official NOM. "
+        "Since December 2025 the ABS indicator also feeds the 6202 population the proxy uses. ",
+        indicator=pd.concat([nom.loc[[first - 1]], indicator]).rename("ABS Leading Indicator"),
     )
 
 
@@ -630,6 +664,7 @@ CHARTS = (
     (migration_growth_rate, ()),
     (migration_share_of_growth, ()),
     (nom_forward_proxy, ()),
+    (nom_leading_indicator, ()),
     (population_growth_proxy, ()),
     (civ15_migration_share, ()),
     (nom_by_age, ()),

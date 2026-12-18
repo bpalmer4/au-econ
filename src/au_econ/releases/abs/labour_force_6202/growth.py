@@ -14,6 +14,7 @@ from au_econ.charting.windows import MONTHS_PER_YEAR, monthly_plot_times
 from au_econ.releases.abs.labour_force_6202.common import (
     CIVILIAN_POPULATION,
     EMPLOYED,
+    FT_PT_DIDS,
     HOURS,
     HOURS_WORKED,
     LABOUR_FORCE,
@@ -49,10 +50,6 @@ PERCENT_GROWTH = (
     (UNDERUTILISED, f"^{UNDEREMPLOYED}$", SEASONALLY_ADJUSTED),
 )
 PERIOD_TAGS = ("complete", "recent")
-FT_PT_DIDS = {
-    "Full-time": "> Employed full-time ;  Persons ;",
-    "Part-time": "> Employed part-time ;  Persons ;",
-}
 FT_PT_DELTAS = (1, 3)  # months
 GROWTH_PERIODS = (("Monthly", 1), ("Quarterly", 3), ("Annual", MONTHS_PER_YEAR))
 MONTHLY_DATA = "Monthly data."

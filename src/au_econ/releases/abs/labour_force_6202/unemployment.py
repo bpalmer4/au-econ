@@ -19,6 +19,7 @@ from au_econ.charting.inflation_backplane import (
 from au_econ.charting.windows import MONTHS_PER_YEAR, RECENT_YEARS
 from au_econ.releases.abs.labour_force_6202.common import (
     EMPLOYED,
+    FT_PT_DIDS,
     LABOUR_FORCE,
     MAIN,
     SEASONALLY_ADJUSTED,
@@ -58,7 +59,9 @@ CONDITIONS = (("up", HARDER), ("down", EASIER), ("both", (HARDER, EASIER)))  # d
 OCR_COMPARISON_FROM = "1993-01-01"
 PANELS_FIGSIZE = (9.0, 6.5)  # inches: taller than the single-panel default, to fit two panels
 SERIES_TYPES = ((SEASONALLY_ADJUSTED, "Seasonally adjusted"), (TREND, "Trend"))  # ABS name, legend label
+PANEL_MONTHS = MONTHS_PER_YEAR * RECENT_YEARS - 1  # the changes within five years of levels
 BREAKEVEN = "Breakeven"
+BREAKEVEN_COLOUR = "darkgreen"  # apart from the blue bars and the orange trend
 BREAKEVEN_NOTE = "Breakeven: jobs growth that holds the unemployment and participation rates as population grows."
 
 
@@ -119,6 +122,76 @@ def _policy_spans(index: pd.PeriodIndex) -> list[dict[str, Any]]:
             )
         run_start = position
     return spans
+
+
+type Panel = tuple[pd.DataFrame, str, str, int, bool]  # data, title, y-axis label, rounding, drawn as bars
+
+
+def _adjusted_and_trend(release: AbsRelease, did: str) -> pd.DataFrame:
+    """Return the seasonally adjusted and trend series for a main table description, as labelled columns."""
+    return pd.DataFrame(
+        {label: get_series(release, MAIN, did, stype, exact_match=True)[0] for stype, label in SERIES_TYPES}
+    )
+
+
+def _employment_panel(release: AbsRelease) -> Panel:
+    """Return the panel for the monthly change in all employment, with breakeven jobs growth."""
+    change = _adjusted_and_trend(release, EMPLOYED).diff()
+    return (
+        change.assign(**{BREAKEVEN: breakeven_jobs_growth(release)[0]}).iloc[-PANEL_MONTHS:],
+        "Monthly change in employment",
+        THOUSANDS_PER_MONTH,
+        0,
+        True,
+    )
+
+
+def _plot_panels(panels: tuple[Panel, ...], *, filename: str, source: str) -> None:
+    """Draw one chart of stacked panels, with the breakeven note in its footer.
+
+    The seasonally adjusted series are bars (the changes) or a line (the levels), with the trend
+    series as a line over them; each series keeps one colour across the panels.
+    """
+    for frame, title, *_rest in panels:
+        if frame.isna().all().any():
+            raise ValueError(f"No recent data for one of the series in: {title}")
+    adjusted = SERIES_TYPES[0][1]
+    legend = {"loc": "best", "fontsize": "x-small"}
+
+    _fig, axes = plt.subplots(len(panels), 1, figsize=PANELS_FIGSIZE, sharex=True)
+    for position, (ax, (frame, title, ylabel, rounding, bars)) in enumerate(zip(axes, panels, strict=True)):
+        defaults = get_color_list(len(SERIES_TYPES))
+        colours = [*defaults, BREAKEVEN_COLOUR] if BREAKEVEN in frame else defaults
+        if bars:
+            bar_plot(frame[adjusted], ax=ax, color=colours[0], annotate=False, label_series=True)
+            # the adjusted column, blank but for its latest value, draws nothing but labels the last bar;
+            # the other columns keep mgplot from trimming the leading blanks
+            lines = frame.assign(**{adjusted: frame[adjusted].where(frame.index == frame.index[-1])})
+            line_plot(
+                lines,
+                ax=ax,
+                color=colours,
+                annotate=True,
+                rounding=rounding,
+                label_series=[column != adjusted for column in lines.columns],
+                dropna=False,
+            )
+        else:
+            line_plot(frame, ax=ax, color=colours, annotate=True, rounding=rounding)
+        if position < len(panels) - 1:
+            finalise_plot(ax, title=title, ylabel=ylabel, y0=True, legend=legend, axes_only=True)
+            continue
+        finalise_plot(
+            ax,
+            title=title,
+            ylabel=ylabel,
+            y0=True,
+            legend=legend,
+            filename=filename,
+            lfooter=f"Australia. Monthly data. {BREAKEVEN_NOTE}",
+            rfooter=source,
+            figsize=PANELS_FIGSIZE,
+        )
 
 
 # --- charts
@@ -310,66 +383,43 @@ def conditions(release: AbsRelease) -> None:
 def employment_and_unemployment(release: AbsRelease) -> None:
     """Three panels over the recent window: employment change, unemployment rate, and its change.
 
-    The seasonally adjusted series are bars (the changes) or a line (the rate), with the trend
-    series as a line over them; each series keeps one colour across the panels. The employment
-    panel adds breakeven jobs growth (common.breakeven_jobs_growth) as a third line.
+    The employment panel adds breakeven jobs growth (common.breakeven_jobs_growth) as a third line.
     """
-    months = MONTHS_PER_YEAR * RECENT_YEARS - 1  # the changes within five years of levels
-    employed, rate = (
-        pd.DataFrame(
-            {label: get_series(release, MAIN, did, stype, exact_match=True)[0] for stype, label in SERIES_TYPES}
-        )
-        for did in (EMPLOYED, UNEMPLOYMENT_RATE)
-    )
-    panels = (  # data, title, y-axis label, rounding, drawn as bars
+    rate = _adjusted_and_trend(release, UNEMPLOYMENT_RATE)
+    panels = (
+        _employment_panel(release),
+        (rate.iloc[-PANEL_MONTHS:], "Unemployment rate", PER_CENT_OF_LABOUR_FORCE, 2, False),
         (
-            employed.diff().assign(**{BREAKEVEN: breakeven_jobs_growth(release)[0]}).iloc[-months:],
-            "Monthly change in employment",
+            rate.diff().iloc[-PANEL_MONTHS:],
+            "Monthly change in the unemployment rate",
+            "Percentage points",
+            2,
+            True,
+        ),
+    )
+    _plot_panels(panels, filename="Employment and Unemployment", source=release.source)
+
+
+def employment_part_time_and_full_time(release: AbsRelease) -> None:
+    """Three panels over the recent window: the change in part-time, full-time and all employment.
+
+    The all employment panel is the one in employment_and_unemployment, breakeven line included.
+    """
+    part_time, full_time = (
+        (
+            _adjusted_and_trend(release, FT_PT_DIDS[label]).diff().iloc[-PANEL_MONTHS:],
+            f"Monthly change in {label.lower()} employment",
             THOUSANDS_PER_MONTH,
             0,
             True,
-        ),
-        (rate.iloc[-months:], "Unemployment rate", PER_CENT_OF_LABOUR_FORCE, 2, False),
-        (rate.diff().iloc[-months:], "Monthly change in the unemployment rate", "Percentage points", 2, True),
-    )
-    if any(frame.isna().all().any() for frame, *_rest in panels):
-        raise ValueError("No recent employment or unemployment rate data for one of the series types")
-    adjusted = SERIES_TYPES[0][1]
-    legend = {"loc": "best", "fontsize": "x-small"}
-
-    _fig, axes = plt.subplots(len(panels), 1, figsize=PANELS_FIGSIZE, sharex=True)
-    for position, (ax, (frame, title, ylabel, rounding, bars)) in enumerate(zip(axes, panels, strict=True)):
-        colours = get_color_list(len(frame.columns))  # the defaults lead with the same two colours
-        if bars:
-            bar_plot(frame[adjusted], ax=ax, color=colours[0], annotate=False, label_series=True)
-            # the adjusted column, blank but for its latest value, draws nothing but labels the last bar;
-            # the other columns keep mgplot from trimming the leading blanks
-            lines = frame.assign(**{adjusted: frame[adjusted].where(frame.index == frame.index[-1])})
-            line_plot(
-                lines,
-                ax=ax,
-                color=colours,
-                annotate=True,
-                rounding=rounding,
-                label_series=[column != adjusted for column in lines.columns],
-                dropna=False,
-            )
-        else:
-            line_plot(frame, ax=ax, color=colours, annotate=True, rounding=rounding)
-        if position < len(panels) - 1:
-            finalise_plot(ax, title=title, ylabel=ylabel, y0=True, legend=legend, axes_only=True)
-            continue
-        finalise_plot(
-            ax,
-            title=title,
-            ylabel=ylabel,
-            y0=True,
-            legend=legend,
-            filename="Employment and Unemployment",
-            lfooter=f"Australia. Monthly data. {BREAKEVEN_NOTE}",
-            rfooter=release.source,
-            figsize=PANELS_FIGSIZE,
         )
+        for label in ("Part-time", "Full-time")
+    )
+    _plot_panels(
+        (part_time, full_time, _employment_panel(release)),
+        filename="Employment Part-time and Full-time",
+        source=release.source,
+    )
 
 
 def unemployment_and_ocr(release: AbsRelease) -> None:
@@ -406,5 +456,6 @@ CHARTS = (
     (sahm, ()),
     (conditions, ()),
     (employment_and_unemployment, ()),
+    (employment_part_time_and_full_time, ()),
     (unemployment_and_ocr, ()),
 )

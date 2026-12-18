@@ -30,6 +30,10 @@ STYPE_SHORT = {SEASONALLY_ADJUSTED: "Seas Adj", TREND: "Trend", ORIGINAL: "Orig"
 
 # --- data item descriptions
 EMPLOYED = "Employed total ;  Persons ;"
+FT_PT_DIDS = {  # chart label: description
+    "Full-time": "> Employed full-time ;  Persons ;",
+    "Part-time": "> Employed part-time ;  Persons ;",
+}
 UNEMPLOYED = "Unemployed total ;  Persons ;"
 LABOUR_FORCE = "Labour force total ;  Persons ;"
 CIVILIAN_POPULATION = "Civilian population aged 15 years and over ;  Persons ;"
