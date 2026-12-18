@@ -1,13 +1,16 @@
 """Yahoo Finance: closing values (prices, yields, index levels), through yfinance.
 
-Daily closes, closes at any Yahoo bar size, a ticker's description, and forward curves:
+Daily closes, closes at any Yahoo bar size, a ticker's description and sector, and forward curves:
 the latest close of each dated NYMEX contract for a futures root.
 """
 
+import json
 import logging
 
 import pandas as pd
 import yfinance as yf
+
+from au_econ import paths
 
 MONTH_CODES = "FGHJKMNQUVXZ"  # CME contract-month codes, January to December
 CURVE_PROBE_SLACK = 6  # extra months probed, to cover expired fronts
@@ -16,11 +19,14 @@ EARLIEST_START = "1970-01-02"  # before any Yahoo daily history; yfinance's defa
 SCREEN_LIMIT = 250  # the most rows Yahoo's screener returns in one request
 SCREEN_FIELDS = {  # column: Yahoo screener field
     "name": "shortName",
+    "long_name": "longName",
     "cap": "marketCap",
     "previous": "regularMarketPreviousClose",
     "close": "regularMarketPrice",
     "time": "regularMarketTime",
 }
+SECTOR_CACHE = paths.CACHE_DIR / "yahoo-sectors.json"  # {symbol: Yahoo sector}
+NO_SECTOR = "Other"  # for a ticker Yahoo gives no sector
 
 
 def get_history(ticker: str, start: str | None, interval: str = "1d", *, adjusted: bool = True) -> pd.DataFrame:
@@ -103,11 +109,35 @@ def get_info(ticker: str) -> dict[str, object]:
     return dict(yf.Ticker(ticker).info)
 
 
+def get_sectors(tickers: list[str]) -> pd.Series:
+    """Return each ticker's Yahoo sector (e.g. "Basic Materials"), indexed by ticker.
+
+    Sectors are kept in CACHE/yahoo-sectors.json, so only tickers not seen before are looked
+    up, one request each. A ticker Yahoo gives no sector is "Other", named in a print, and
+    not kept, so it is looked up again next time.
+    """
+    cached = json.loads(SECTOR_CACHE.read_text()) if SECTOR_CACHE.exists() else {}
+    known = cached if isinstance(cached, dict) else {}
+    new = [ticker for ticker in tickers if ticker not in known]
+    for ticker in new:
+        sector = get_info(ticker).get("sector")
+        if isinstance(sector, str) and sector:
+            known[ticker] = sector
+    if new:
+        SECTOR_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        SECTOR_CACHE.write_text(json.dumps(known, indent=1, sort_keys=True))
+    unknown = [ticker for ticker in tickers if ticker not in known]
+    if unknown:
+        print(f"Yahoo: no sector, shown {NO_SECTOR}: {', '.join(unknown)}")
+    return pd.Series({ticker: known.get(ticker, NO_SECTOR) for ticker in tickers}, name="sector")
+
+
 def get_largest(exchange: str, count: int) -> pd.DataFrame:
     """Return up to count of an exchange's largest equities by market cap, largest first, indexed by Yahoo symbol.
 
     exchange is Yahoo's exchange code (e.g. "ASX"). Columns: name, Yahoo's short name for the
-    security (e.g. "NEWMONT CDI 1:1 [NEM]"); cap, the market cap at the latest price, in the
+    security (e.g. "NEWMONT CDI 1:1 [NEM]"); long_name, the company's name (e.g. "BHP Group
+    Limited"), None for a few; cap, the market cap at the latest price, in the
     listing currency; previous and close, the close before the latest session and the latest price; time, of
     the latest price (UTC). Yahoo's screener ranks some listings with no market cap of their
     own (hybrid notes, CDIs over a foreign fund) among the largest; they are dropped and named.

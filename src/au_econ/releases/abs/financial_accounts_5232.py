@@ -1,8 +1,8 @@
 """Australian National Accounts: Finance and Wealth (5232.0): the household balance sheet, quarterly.
 
 Every household balance sheet item, in dollars and as a share of GDP; land and dwellings;
-housing's share of wealth; real net wealth per person; and wealth against the wages bill
-and national income.
+housing's share of wealth; real net wealth per person; wealth against the wages bill
+and national income; and the quarterly change in wealth, by the asset or liability that moved.
 """
 
 # --- dependencies
@@ -10,7 +10,7 @@ import textwrap
 
 import pandas as pd
 import readabs as ra
-from mgplot import bar_plot_finalise, line_plot_finalise, multi_start
+from mgplot import bar_plot, bar_plot_finalise, finalise_plot, line_plot, line_plot_finalise, multi_start
 from readabs import metacol as mc
 
 from au_econ.charting.windows import quarterly_plot_times
@@ -72,6 +72,19 @@ ASSET_COMPONENTS = {
     "Machinery": "Non-financial - Produced - Fixed assets - Machinery and equipment ;",
 }
 DEBT_DID = "Liabilities - Loans and placements ;"
+
+# quarterly change in household wealth, by the item that moved
+WEALTH_CHANGE_ASSETS = {  # bar: household balance sheet item
+    "Residential land and dwellings": HOUSING["Housing"],
+    "Superannuation": ASSET_COMPONENTS["Superannuation"],
+    "Currency and deposits": ASSET_COMPONENTS["Deposits"],
+    "Shares and equity": ASSET_COMPONENTS["Shares"],
+}
+OTHER_ASSETS = "Other assets"  # total assets less the items above
+LIABILITIES = "Liabilities"
+LIABILITIES_DID = "Liabilities (including share capital) ;"
+CHANGE_LEGEND = {"loc": "upper left", "fontsize": "x-small", "ncol": 3}
+LEGEND_HEADROOM = 0.35  # empty space above the bars, as a share of their y-range, for the legend
 WAGE_PARITY = {"y": 100, "color": "black", "linestyle": "--", "linewidth": 0.75}
 WAGE_INDEX_FORMULA = "(component_t / wages_t) / (component_base / wages_base) × 100"
 WAGES_LEGEND = {"loc": "upper left", "fontsize": "small", "ncol": 2}
@@ -300,6 +313,42 @@ def asset_growth_composition(release: AbsRelease) -> None:
     )
 
 
+def wealth_change(release: AbsRelease) -> None:
+    """Chart the quarterly change in household net worth, stacked by the asset or liability that moved."""
+    items = {name: _hbs(release, did)[0] for name, did in WEALTH_CHANGE_ASSETS.items()}
+    total_assets = _hbs(release, HOUSING["Total assets"])[0]
+    liabilities = _hbs(release, LIABILITIES_DID)[0]
+    net_worth = _hbs(release, NET_WORTH)[0]
+    checked = items | {"Total assets": total_assets, LIABILITIES: liabilities, "Net worth": net_worth}
+    empty = [name for name, series in checked.items() if series.empty]
+    if empty:
+        raise ValueError(f"Empty ABS household balance sheet series: {', '.join(empty)}")
+    levels = pd.DataFrame(items)
+    levels[OTHER_ASSETS] = total_assets - levels.sum(axis=1)
+    levels[LIABILITIES] = -liabilities  # a rise in liabilities lowers net worth
+    changes = levels.diff().dropna()
+    net_change = net_worth.diff().reindex(changes.index).rename("Net worth")
+    gap = (changes.sum(axis=1) - net_change).abs().max()
+    print(f"Household wealth change: largest gap between summed bars and net worth line = ${gap:.1f} billion")
+
+    title = "Contributions to the Quarterly Change in Household Wealth"
+    for window, start in enumerate(quarterly_plot_times):
+        ax = bar_plot(changes.iloc[start:], stacked=True, annotate=False)
+        line_plot(net_change.iloc[start:], ax=ax, color="black", label_series=True, annotate=True, rounding=0)
+        bottom, top = ax.get_ylim()
+        finalise_plot(
+            ax,
+            ylim=(bottom, top + (top - bottom) * LEGEND_HEADROOM),
+            title=title,
+            ylabel="$ Billions/Quarter",
+            rfooter=release.source,
+            lfooter=f"{ORIGINAL_LFOOTER}Current prices. {OTHER_ASSETS}: total assets less the assets shown. ",
+            legend=CHANGE_LEGEND,
+            y0=True,
+            tag=str(window),
+        )
+
+
 def growth_against_wages(release: AbsRelease) -> None:
     """Chart household assets and debt relative to the wages bill, indexed to BASE_PERIOD = 100."""
     annual_wages = _annual_wages()
@@ -334,5 +383,6 @@ CHARTS = (
     (wealth_to_wages, ()),
     (capital_income_ratio, ()),
     (asset_growth_composition, ()),
+    (wealth_change, ()),
     (growth_against_wages, ()),
 )

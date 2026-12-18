@@ -749,7 +749,7 @@ wheels = [
 
 [[package]]
 name = "mgplot"
-version = "0.3.9"
+version = "0.3.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "matplotlib" },
@@ -759,9 +759,9 @@ dependencies = [
     { name = "tabulate" },
     { name = "typing" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e1/f5/36247eaa294e7f7b6be7fdb830945970448221aecaaf1baa00551c755fc3/mgplot-0.3.9.tar.gz", hash = "sha256:9020bc3aa96a917494e596d74910e706f451043bd0a7bb12c2c47f5bb3f12efb", size = 2800279, upload-time = "2026-12-05T09:52:20.883Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/10/b2/93162a1af9ebbf4a7c15d10ddffb24187ad79a98e07328c8d10f62092e27/mgplot-0.3.10.tar.gz", hash = "sha256:419b4484fd3c633325b13f38d882da87c658d8c94c9542b4c94ab6a3484c0038", size = 2803451, upload-time = "2026-12-18T01:33:55.635Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bb/5f/24d7bc67713f71d115e48b346bcbb4338fa62c4de261e15ff582d180a04e/mgplot-0.3.9-py3-none-any.whl", hash = "sha256:24dd7b1df433579615fd879fb591b840f628757be63ad3f76116224b6f39887a", size = 75100, upload-time = "2026-12-05T09:52:18.381Z" },
+    { url = "https://files.pythonhosted.org/packages/63/57/221713475c04db448b6533840768dc9a8aaaec62017f735e090001ac54cf/mgplot-0.3.10-py3-none-any.whl", hash = "sha256:c89d74b0c05241ef36c9eb58b90a39158ba8c54239a83f78cb685bfa2d9b74f6", size = 75155, upload-time = "2026-12-18T01:33:53.27Z" },
 ]
 
 [[package]]

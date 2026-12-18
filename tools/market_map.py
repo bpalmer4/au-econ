@@ -13,10 +13,23 @@ overseas-listed companies are left out: Yahoo gives them their whole global mark
 the part traded on the ASX. CDIs listed only on the ASX (ASX_ONLY_CDIS) stay in, as all of
 their market cap trades there.
 
-Usage: uv run tools/market_map.py [count] [period]
+A second chart shows, as bars, each Yahoo sector's change in market cap over the same span:
+the sector's latest market cap against its market cap at the base price, with each company's
+shares held at their latest count, so the change is the sector's cap-weighted price move. A
+company with no base price is left out; sectors with under MIN_SECTOR_COUNT companies are
+pooled in Other, and a bar for all the companies sits among the sectors. A third chart shows
+each sector's share of the companies' total market cap at the latest price (summing to 100%).
+Then one chart a sector shows its companies' moves as bars, with the
+sector's cap-weighted move among them.
+
+Usage: uv run tools/market_map.py [count] [period [end]]
   count   how many companies, default 200
   period  a number and a unit (d, w, mo, y), e.g. 1w for the past week; or the first day,
           e.g. 2026-11-30. A company with no close before the period is grey, marked n/a.
+  end     the last day, a date: the move runs to that day's close, not the latest price.
+          One day is a period and an end on the same date, e.g. 2026-12-17 2026-12-17.
+          The companies are today's largest, each one's market cap on the end day taken as
+          today's scaled by its price (shares held at today's count).
 
 The chart is saved to CHARTS/market_map/.
 """
@@ -39,6 +52,7 @@ EXCHANGE = "ASX"
 SUFFIX = ".AX"  # Yahoo's suffix on ASX symbols, dropped from the tile labels
 TIME_ZONE = "Australia/Sydney"
 DEFAULT_COUNT = 200
+MAX_PERIODS = 2  # arguments: a period, and the day it ends
 LOOKBACK_DAYS = 14  # closes fetched from this far before a period, to find the last close before it
 CDI_MARK = "CDI"  # in Yahoo's short name of a CDI, e.g. "NEWMONT CDI 1:1 [NEM]"
 ASX_ONLY_CDIS = ("GQG.AX",)  # CDIs with no other listing, kept: GQG Partners (a US company)
@@ -51,14 +65,30 @@ POINTS_PER_INCH = 72
 CHAR_WIDTH = 0.65  # a label character's width, in ems
 LINE_HEIGHT = 1.3  # a label line's height, in ems
 MIN_LABEL_SIZE, MAX_LABEL_SIZE = 4.0, 16.0  # points: smaller tiles go unlabelled
+MIN_SECTOR_COUNT = 5  # a sector with fewer companies is pooled in Other
+SECTOR_OVERRIDES = {  # by hand, used only where Yahoo gives no sector
+    "SGH.AX": "Industrials",  # SGH (formerly Seven Group Holdings): WesTrac, Coates, Boral
+    "NWSLV.AX": "Communication Services",  # News Corp voting shares
+}
+LABEL_ROOM = 0.12  # share of the bars' range added at each end of the move axis, for the end labels
+BAR_WIDTH_INCHES, BASE_HEIGHT, ROW_HEIGHT = 9.0, 1.6, 0.2  # inches: a sector chart grows taller with its bars
+MIN_HEIGHT = 4.5  # inches: the standard chart's height
+LEGAL_SUFFIX = r"\s+(limited|ltd\.?)$"  # dropped, in any case, from company names in the sector charts' labels
 CHART_DIR = Path(__file__).resolve().parent.parent / "CHARTS" / "market_map"
 
 args = sys.argv[1:]
 counts = [arg for arg in args if arg.isdigit()]
 periods = [arg for arg in args if is_period(arg)]
-if len(counts) > 1 or len(periods) > 1 or len(counts) + len(periods) < len(args):
-    sys.exit("Usage: uv run tools/market_map.py [count] [period], e.g. 200 1w")
+if len(counts) > 1 or len(periods) > MAX_PERIODS or len(counts) + len(periods) < len(args):
+    sys.exit("Usage: uv run tools/market_map.py [count] [period [end]], e.g. 200 1w, or 2026-12-17 2026-12-17")
 count = int(counts[0]) if counts else DEFAULT_COUNT
+end_day = None
+if len(periods) == MAX_PERIODS:
+    end_day, end_is_date = chart_start(periods[1])
+    if not end_is_date:
+        sys.exit(f"The end {periods[1]} must be a date, e.g. 2026-12-17")
+    if end_day < chart_start(periods[0])[0].normalize():
+        sys.exit(f"The end {periods[1]} is before the period {periods[0]} starts")
 
 # --- the largest companies, CDIs left out, and each one's move (per cent)
 listed = yahoo.get_largest(EXCHANGE, yahoo.SCREEN_LIMIT)
@@ -77,12 +107,25 @@ if periods:  # from the last close before the period starts to the latest close
         sys.exit(f"No closes before {start:%d %b %Y}")
     base = before.ffill().iloc[-1]
     base_date = before.index[-1]
-    move = (companies["close"] / base - 1) * 100
+    measure = "latest close"
+    if end_day is not None:  # to the end day's close: caps scaled by price, shares at today's count
+        closes = closes[closes.index <= end_day]
+        if closes.index[-1] <= base_date:
+            sys.exit(f"No session from {start:%d %b %Y} to {end_day:%d %b %Y}")
+        end = closes.ffill().iloc[-1]
+        unlisted = end.index[end.isna()]
+        if len(unlisted):
+            print(f"No close by {end_day:%d %b %Y}, left out: {', '.join(unlisted)}")
+        companies = companies.assign(cap=companies["cap"] * end / companies["close"], close=end)
+        companies = companies.drop(unlisted).sort_values("cap", ascending=False)
+        latest = closes.index[-1]
+        measure = f"close on {latest:%d %b %Y}"
+    move = (companies["close"] / base.reindex(companies.index) - 1) * 100  # in the companies' order
     if move.isna().any():
         print(f"No close before {start:%d %b %Y}, shown n/a: {', '.join(move.index[move.isna()])}")
-    span = f"{base_date:%d %b %Y} to {latest:%d %b %Y}"
-    measure = f"latest close against the close on {base_date:%d %b %Y}"
     sessions = max(1, int((closes.index > base_date).sum()))
+    span = f"{latest:%d %b %Y}" if sessions == 1 else f"{base_date:%d %b %Y} to {latest:%d %b %Y}"
+    measure = f"{measure} against the close on {base_date:%d %b %Y}"
     cap = min(CAPS, key=lambda row: abs(math.log(row[0] / sessions)))[1]
 else:  # over the latest session
     move = (companies["close"] / companies["previous"] - 1) * 100
@@ -134,4 +177,100 @@ mg.finalise_plot(
     rfooter="Yahoo Finance",
     figsize=FIGSIZE,
 )
+map_file = max(CHART_DIR.glob("*.png"), key=lambda p: p.stat().st_mtime)
+
+
+def move_axis(values: pd.Series) -> tuple[float, float]:
+    """Return x limits that hold the bars, zero and the labels beyond the bars' ends."""
+    low, high = min(values.min(), 0.0), max(values.max(), 0.0)
+    room = LABEL_ROOM * (high - low)
+    return low - room, high + room
+
+
+# --- each sector's change in market cap, shares held at their latest count
+sectors = yahoo.get_sectors(list(companies.index))
+by_hand = [symbol for symbol in sectors.index[sectors == yahoo.NO_SECTOR] if symbol in SECTOR_OVERRIDES]
+if by_hand:
+    sectors[by_hand] = [SECTOR_OVERRIDES[symbol] for symbol in by_hand]
+    print(f"Sector by hand: {', '.join(f'{symbol} {SECTOR_OVERRIDES[symbol]}' for symbol in by_hand)}")
+unsorted = list(sectors.index[sectors == yahoo.NO_SECTOR])
+if unsorted:
+    print(f"WARNING: no sector for {', '.join(unsorted)}: shown in {yahoo.NO_SECTOR}; add to SECTOR_OVERRIDES")
+members = sectors.value_counts()
+small = [sector for sector in members.index[members < MIN_SECTOR_COUNT] if sector != yahoo.NO_SECTOR]
+for small_sector in small:
+    in_sector = ", ".join(sectors.index[sectors == small_sector])
+    print(
+        f"WARNING: {small_sector} has under {MIN_SECTOR_COUNT} companies ({in_sector}): "
+        f"pooled in {yahoo.NO_SECTOR}"
+    )
+sectors[sectors.isin(small)] = yahoo.NO_SECTOR
+members = sectors.value_counts()
+labels = sectors.map(lambda sector: f"{sector} ({members[sector]})")  # Yahoo sector (companies in it)
+caps = pd.DataFrame({"sector": labels, "now": companies["cap"], "then": companies["cap"] / (1 + move / 100)})
+caps = caps.dropna()  # no base price: listed during the period
+groups = caps.groupby("sector")
+ratio = groups["now"].sum() / groups["then"].sum()
+ratio[f"All companies ({len(caps)})"] = caps["now"].sum() / caps["then"].sum()
+growth = ((ratio - 1) * 100).sort_values()  # horizontal bars run bottom up: the largest gain on top
+
+# --- each sector's companies, one chart a sector, with the sector's cap-weighted move among them
+moves = pd.DataFrame({"sector": sectors, "move": move}).dropna()
+names = companies["long_name"].fillna("").astype(str).str.replace(LEGAL_SUFFIX, "", case=False, regex=True)
+tickers = companies.index.str.removesuffix(SUFFIX)
+bar_labels = {  # "BHP Group (BHP)"; the ticker alone when Yahoo gives no name
+    symbol: f"{name} ({ticker})" if name else ticker
+    for symbol, name, ticker in zip(companies.index, names, tickers, strict=True)
+}
+for sector, group in moves.groupby("sector"):
+    bars = group["move"].rename(index=bar_labels)
+    bars["Whole sector"] = growth[f"{sector} ({members[sector]})"]
+    bars = bars.sort_values()
+    mg.bar_plot_finalise(
+        bars,
+        horizontal=True,
+        xlim=move_axis(bars),
+        annotate=True,
+        max_annotations=len(bars),  # every bar labelled, past mgplot's default 30
+        above=True,
+        rounding=1,
+        title=f"{sector}, top {count} {EXCHANGE}: {span}",
+        xlabel="Price change (%)",
+        lheader="Bars: each company's move; the whole sector weights them by market cap",
+        lfooter=f"Price: {measure}. Yahoo sector. Overseas CDIs left out.",
+        rfooter="Yahoo Finance",
+        figsize=(BAR_WIDTH_INCHES, max(MIN_HEIGHT, BASE_HEIGHT + ROW_HEIGHT * len(bars))),
+    )
+
+mg.bar_plot_finalise(
+    growth,
+    horizontal=True,
+    xlim=move_axis(growth),
+    annotate=True,
+    above=True,
+    rounding=1,
+    title=f"Sector moves, top {count} {EXCHANGE}: {span}",
+    xlabel="Change in market cap (%)",
+    lheader="Bars: Yahoo sectors (companies in each); shares held at their latest count",
+    lfooter=f"Price: {measure}. Sectors under {MIN_SECTOR_COUNT} companies in Other. Overseas CDIs left out.",
+    rfooter="Yahoo Finance",
+)
 print(max(CHART_DIR.glob("*.png"), key=lambda p: p.stat().st_mtime))
+
+# --- each sector's share of the companies' total market cap at the latest price
+shares = (companies["cap"].groupby(labels).sum() / companies["cap"].sum() * 100).sort_values()
+mg.bar_plot_finalise(
+    shares,
+    horizontal=True,
+    annotate=True,
+    above=True,
+    rounding=1,
+    title=f"Sector shares, top {count} {EXCHANGE}: {latest:%d %b %Y}",
+    xlabel="Share of total market cap (%)",
+    lheader="Bars: Yahoo sectors (companies in each); the bars sum to 100%",
+    lfooter=f"Market cap at the latest price. Sectors under {MIN_SECTOR_COUNT} companies in Other. "
+    "Overseas CDIs left out.",
+    rfooter="Yahoo Finance",
+)
+print(max(CHART_DIR.glob("*.png"), key=lambda p: p.stat().st_mtime))
+print(map_file)
