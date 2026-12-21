@@ -55,9 +55,6 @@ BILLION_IN_MILLIONS = 1_000
 # credit, from D1 and D2
 CREDIT_GROWTH_TITLES = {  # RBA D1 title: chart title
     "Credit; Housing; Monthly growth": "Housing Credit: Monthly Growth",
-    "Credit; Owner-occupier housing; Monthly growth": "Owner-occupier Housing Credit: Monthly Growth",
-    "Credit; Investor housing; Monthly growth": "Investor Housing Credit: Monthly Growth",
-    "Credit; Other personal; Monthly growth": "Other Personal Credit: Monthly Growth",
 }
 TOTAL_CREDIT_STEM = "Total excluding financial businesses"
 TOTAL_CREDIT_GROWTH = f"Credit; {TOTAL_CREDIT_STEM}; 12-month ended growth"
@@ -67,6 +64,14 @@ CREDIT_COMPONENTS = {  # label: (D1 growth title stem, D2 level title stem); D1 
     "Investor housing": ("Investor housing", "Investor housing"),
     "Other personal": ("Other personal", "Other personal"),
     "Business": ("Non-financial Business", "Non-financial business"),
+}
+BORROWER_GROWTH_CHARTS = {  # D1 title stem: chart title; monthly growth as bars, 12-month ended as a line
+    "Total including select financial businesses": "Total Credit incl. Select Financial Businesses: Growth",
+    TOTAL_CREDIT_STEM: "Total Credit excl. Financial Businesses: Growth",
+    "Owner-occupier housing": "Owner-occupier Housing Credit: Growth",
+    "Investor housing": "Investor Housing Credit: Growth",
+    "Other personal": "Other Personal Credit: Growth",
+    "Non-financial Business": "Non-financial Business Credit: Growth",
 }
 LEGEND_HEADROOM = 0.35  # empty space above the bars, as a share of their y-range, for the legend
 
@@ -397,7 +402,7 @@ def velocity_of_money(data: MoneyData) -> None:
 
 
 def credit_growth(data: MoneyData) -> None:
-    """Chart monthly growth in housing, owner-occupier, investor and other personal credit."""
+    """Chart monthly growth in housing credit."""
     print(f"Last date: {data.tables['D1'][0].index[-1]}")
     for rba_title, chart_title in CREDIT_GROWTH_TITLES.items():
         series = _column(data, "D1", rba_title)
@@ -413,6 +418,25 @@ def credit_growth(data: MoneyData) -> None:
             lfooter=f"Australia. {type_note} Data to {series.index[-1]}. ",
             pre_tag="d1-",
             annotate=True,
+        )
+
+
+def borrower_credit_growth(data: MoneyData) -> None:
+    """Chart credit growth, in total and by borrower: monthly as bars, 12-month ended as a line."""
+    for stem, chart_title in BORROWER_GROWTH_CHARTS.items():
+        annual_title = f"Credit; {stem}; 12-month ended growth"
+        titles = (annual_title, f"Credit; {stem}; Monthly growth")  # annual first, as growth_plot wants
+        growth = pd.concat([_by_title(data, "D1", title) for title in titles], axis=1).dropna()
+        type_note = _type_note(_meta_value(data, "D1", annual_title, "Type"))
+        mg.multi_start(
+            growth,
+            function=mg.growth_plot_finalise,
+            starts=monthly_plot_times,
+            title=chart_title,
+            ylabel="Per cent",
+            rfooter=f"{SOURCE} D1",
+            lfooter=f"Australia. {type_note} Data to {growth.index[-1]}. ",
+            pre_tag="d1-",
         )
 
 
@@ -453,7 +477,7 @@ def credit_contributions(data: MoneyData) -> None:
     _plot_contributions(
         contributions,
         total_growth,
-        title="Credit growth: contributions by borrower",
+        title="Credit growth: 12-month contributions by borrower",
         lfooter=f"Australia. {type_note} Data to {total_growth.index[-1]}. Credit excludes financial businesses. ",
         rfooter=f"{SOURCE} D1, D2",
         pre_tag="d1-",
@@ -469,7 +493,7 @@ def funding_contributions(data: MoneyData) -> None:
     _plot_contributions(
         _growth_contributions(levels, total_level),
         total_growth,
-        title="ADI funding growth: contributions by source",
+        title="ADI funding growth: 12-month contributions by source",
         lfooter=f"Australia. {_type_note(str(meta.Type.iloc[0]))} Data to {total_level.index[-1]}. "
         "ADIs only. Offshore includes exchange-rate valuation effects. ",
         rfooter=f"{SOURCE} D12",
@@ -496,7 +520,7 @@ def broad_money_counterparts(data: MoneyData) -> None:
     _plot_contributions(
         _growth_contributions(counterparts, broad_money),
         money_growth,
-        title="Broad money growth: contributions by counterpart",
+        title="Broad money growth: 12-month contributions by counterpart",
         lfooter=f"Australia. {_type_note(str(meta.Type.iloc[0]))} Data to {broad_money.index[-1]}. "
         "IMF-framework broad money. ",
         rfooter=f"{SOURCE} D13",
@@ -578,7 +602,7 @@ def housing_credit_levels(data: MoneyData) -> None:
         frame,
         function=mg.line_plot_finalise,
         starts=plot_times,
-        title="Housing Credit: Owner-occupier vs Investor",
+        title="Total Housing Credit Stock: Owner-occupier vs Investor",
         ylabel=unit,
         annotate=True,
         rfooter=f"{SOURCE} D2",
@@ -612,6 +636,7 @@ CHARTS = (
     (es_balances, ()),
     (velocity_of_money, ()),
     (credit_growth, ()),
+    (borrower_credit_growth, ()),
     (credit_vs_broad_money, ()),
     (credit_contributions, ()),
     (funding_contributions, ()),
