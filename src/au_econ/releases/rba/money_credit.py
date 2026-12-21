@@ -23,7 +23,7 @@ from au_econ.sources import rba
 
 # --- module contract
 RELEASE = ("rba-money",)
-TOPICS = ("rba",)
+TOPICS = ("rba", "credit")
 TITLE = "Money and Credit"
 
 # --- constants

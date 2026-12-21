@@ -11,6 +11,7 @@ TOPICS: dict[str, str] = {
     "building": "Construction, building activity, capital expenditure and housing",
     "business": "Business conditions: profits, inventories and business wages",
     "commodities": "Commodity prices",
+    "credit": "Credit, lending and loan quality",
     "economy": "The whole economy: national accounts, output, income and productivity",
     "energy": "Energy prices and markets: crude oil, refined fuels and gas",
     "environment": "Emissions and the environment",

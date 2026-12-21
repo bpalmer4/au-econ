@@ -18,7 +18,7 @@ from au_econ.sources.abs import AbsRelease, fetch_release
 
 # --- module contract
 RELEASE = ("5601", "lending")
-TOPICS = ("building", "business")
+TOPICS = ("building", "business", "credit")
 TITLE = "Lending Indicators"
 
 # --- constants

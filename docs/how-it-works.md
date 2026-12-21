@@ -86,7 +86,7 @@ section 4.
   `rba/` holds exchange rates, interest rates, bond yields, money and credit, and the SoMP
   forecasts; `oecd/` unemployment, inflation, population, GDP, business R&D and government
   debt. Smaller providers have a folder each: `fred/`, `worldbank/`, `bis/`, `nyfed/`,
-  `aip/`, `asic/`, `afsa/`, `dcceew/`.
+  `aip/`, `asic/`, `afsa/`, `apra/`, `dcceew/`.
 - **`topics/`: chart sets that span publications.** Modules tied to no single release,
   because they combine publications or providers: `recessions.py`, `stagflation.py`,
   `neutral_rate.py`, `au_vs_us.py`, `bond_yields.py`, `energy_markets.py`,
