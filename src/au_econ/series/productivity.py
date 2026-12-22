@@ -8,13 +8,15 @@ contributes growth, not level: the splice rebases it onto the published index.
 
 get_productivity_trend() is trend growth in that index with the COVID swing taken out:
 composition lifted GDP per hour in 2020-22 (low-paid hours went first) and took it back.
-The log index is joined by a straight line from 2019Q4 to 2023Q4, either side of the
-whole swing (rise, peak, and the fall to a 2023Q2 trough), where it stood at about the
-same level. The trend is the compound annual growth rate between the bridged quarterly
-level at the end of a trailing window and at its start, smoothed with a 9-term Henderson
+The log index is joined by a straight line from 2019Q4 to 2022Q4, either side of the
+rise above trend, where it stood at about the same level. The 2023 dip that follows is
+left in: it is no larger than the quarterly noise before COVID or after it. The trend is
+the compound annual growth rate between the bridged quarterly level at the end of a
+trailing window and at its start, smoothed with a 9-term Henderson
 moving average. The Henderson end weights mean the last four quarters revise as new data
 arrive. covid_flattened_trend() applies the same
-calculation to any quarterly productivity index.
+calculation to any quarterly productivity index. Both take flatten_covid=False to keep the
+swing in, skipping the bridge.
 """
 
 import io
@@ -45,7 +47,7 @@ AUGUST = 8
 
 # --- trend growth
 COVID_FLAT_FROM = "2019Q4"
-COVID_FLAT_TO = "2023Q4"
+COVID_FLAT_TO = "2022Q4"
 TREND_YEARS = 5
 TREND_HENDERSON_TERMS = 9  # smooths the bridged log level before the CAGR
 QUARTERS_PER_YEAR = 4
@@ -101,18 +103,39 @@ def get_productivity_splice_report() -> pd.DataFrame:
     return _productivity_index()[1].copy()
 
 
+def _log_level(index: pd.Series, *, flatten_covid: bool) -> pd.Series:
+    """Return log x 100 of a quarterly index, gaps interpolated, COVID bridged if flatten_covid."""
+    log_level = np.log(index) * LOG_POINTS
+    if flatten_covid:
+        start, end = pd.Period(COVID_FLAT_FROM, freq="Q"), pd.Period(COVID_FLAT_TO, freq="Q")
+        log_level.loc[(log_level.index > start) & (log_level.index < end)] = np.nan
+    flat = log_level.interpolate(method="linear", limit_area="inside").dropna()
+    if not isinstance(flat, pd.Series):
+        raise TypeError("Expected a Series")
+    return flat
+
+
+def covid_bridged_level(index: pd.Series) -> pd.Series:
+    """Return a quarterly index with its log level joined by a straight line across the COVID swing."""
+    level = np.exp(_log_level(index, flatten_covid=True) / LOG_POINTS)
+    if not isinstance(level, pd.Series):
+        raise TypeError("Expected a Series")
+    return level
+
+
 def covid_flattened_trend(
-    index: pd.Series, years: int = TREND_YEARS, henderson_terms: int | None = TREND_HENDERSON_TERMS
+    index: pd.Series,
+    years: int = TREND_YEARS,
+    henderson_terms: int | None = TREND_HENDERSON_TERMS,
+    *,
+    flatten_covid: bool = True,
 ) -> pd.Series:
-    """Return the CAGR of a quarterly index over a trailing window, COVID bridged.
+    """Return the CAGR of a quarterly index over a trailing window, COVID bridged unless flatten_covid is False.
 
     The CAGR is between quarterly levels, then smoothed with a Henderson moving average
     unless henderson_terms is None.
     """
-    log_level = np.log(index) * LOG_POINTS
-    start, end = pd.Period(COVID_FLAT_FROM, freq="Q"), pd.Period(COVID_FLAT_TO, freq="Q")
-    log_level.loc[(log_level.index > start) & (log_level.index < end)] = np.nan
-    flat = log_level.interpolate(method="linear", limit_area="inside").dropna()
+    flat = _log_level(index, flatten_covid=flatten_covid)
     log_rate = flat.diff(years * QUARTERS_PER_YEAR) / years
     cagr = ((np.exp(log_rate / LOG_POINTS) - 1) * PERCENT).dropna()
     if not isinstance(cagr, pd.Series):
@@ -121,12 +144,12 @@ def covid_flattened_trend(
 
 
 @cache
-def _productivity_trend(years: int) -> pd.Series:
-    """Trend growth in GDP per hour worked, COVID swing flattened (cached; not for mutation)."""
+def _productivity_trend(years: int, *, flatten_covid: bool) -> pd.Series:
+    """Trend growth in GDP per hour worked, COVID swing optionally flattened (cached; not for mutation)."""
     index, _units, _stype = get_productivity_index()
-    return covid_flattened_trend(index, years).rename("Productivity trend")
+    return covid_flattened_trend(index, years, flatten_covid=flatten_covid).rename("Productivity trend")
 
 
-def get_productivity_trend(years: int = TREND_YEARS) -> tuple[pd.Series, str]:
-    """Return trend growth in GDP per hour worked, COVID swing flattened, as (series copy, units)."""
-    return _productivity_trend(years).copy(), TREND_UNITS
+def get_productivity_trend(years: int = TREND_YEARS, *, flatten_covid: bool = True) -> tuple[pd.Series, str]:
+    """Return trend growth in GDP per hour worked, COVID swing flattened by default, as (series copy, units)."""
+    return _productivity_trend(years, flatten_covid=flatten_covid).copy(), TREND_UNITS

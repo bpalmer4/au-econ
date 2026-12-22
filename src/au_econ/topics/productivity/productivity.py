@@ -15,6 +15,7 @@ from au_econ.series.productivity import (
     COVID_FLAT_FROM,
     COVID_FLAT_TO,
     TREND_HENDERSON_TERMS,
+    covid_bridged_level,
     covid_flattened_trend,
 )
 from au_econ.topics.productivity.common import (
@@ -435,6 +436,26 @@ def productivity_trends(data: ProductivityData) -> None:
         )
 
 
+def productivity_level_covid(data: ProductivityData) -> None:
+    """Chart GDP per hour worked as published and with its log level bridged across the COVID swing."""
+    labour_prod, units = data.used["gdp_per_hour"]
+    start, end = (pd.Period(quarter, freq="Q-DEC") for quarter in (COVID_FLAT_FROM, COVID_FLAT_TO))
+    levels = pd.DataFrame({"As published": labour_prod, "COVID bridged": covid_bridged_level(labour_prod)})
+    line_plot_finalise(
+        levels.iloc[-RECENT_QUARTERS:],
+        title="GDP per Hour Worked: With and Without COVID Adjustment",
+        ylabel=units,
+        style=["-", "--"],
+        annotate=True,
+        axvspan={**COVID_SHADE, "xmin": start, "xmax": end},
+        legend=LEGEND,
+        rfooter=data.source,
+        lheader=f"Log level bridged {COVID_FLAT_FROM} to {COVID_FLAT_TO}.",
+        lfooter=f"{SA_CVM}{data_to(levels)}",
+        pre_tag="labour-productivity-",
+    )
+
+
 def industry_productivity(data: ProductivityData) -> None:
     """Chart real GVA per hour worked, indexed and Henderson-smoothed, for each market-sector industry."""
     hours_data, hours_meta = ra.read_abs_cat(LABOUR_ACCOUNT, verbose=False)
@@ -492,5 +513,6 @@ CHARTS = (
     (productivity_decade_averages, ()),
     (productivity_moving_average, ()),
     (productivity_trends, ()),
+    (productivity_level_covid, ()),
     (industry_productivity, ()),
 )

@@ -40,6 +40,7 @@ PERCENT = 100
 # chart windows: full history, then the recent years (plus the period growth starts from)
 plot_times = 0, -(5 * MONTHS_PER_YEAR) - 1
 money_starts = 0, -(10 * MONTHS_PER_YEAR) - 1
+decade_starts = 0, -(10 * MONTHS_PER_YEAR)
 velocity_starts = 0, -(20 * QUARTERS_PER_YEAR) - 1
 
 # money supply (D3)
@@ -65,14 +66,23 @@ CREDIT_COMPONENTS = {  # label: (D1 growth title stem, D2 level title stem); D1 
     "Other personal": ("Other personal", "Other personal"),
     "Business": ("Non-financial Business", "Non-financial business"),
 }
-BORROWER_GROWTH_CHARTS = {  # D1 title stem: chart title; monthly growth as bars, 12-month ended as a line
-    "Total including select financial businesses": "Total Credit incl. Select Financial Businesses: Growth",
-    TOTAL_CREDIT_STEM: "Total Credit excl. Financial Businesses: Growth",
-    "Owner-occupier housing": "Owner-occupier Housing Credit: Growth",
-    "Investor housing": "Investor Housing Credit: Growth",
-    "Other personal": "Other Personal Credit: Growth",
-    "Non-financial Business": "Non-financial Business Credit: Growth",
+CREDIT_AGGREGATES = {  # D1 title stem: (aggregate name in chart titles, D2 title stem)
+    "Total including select financial businesses": (
+        "Total Credit incl. Select Financial Businesses",
+        "Total including select financial businesses",
+    ),
+    TOTAL_CREDIT_STEM: ("Total Credit excl. Financial Businesses", TOTAL_CREDIT_STEM),
+    "Owner-occupier housing": ("Owner-occupier Housing Credit", "Owner-occupier housing"),
+    "Investor housing": ("Investor Housing Credit", "Investor housing"),
+    "Other personal": ("Other Personal Credit", "Other personal"),
+    "Non-financial Business": ("Non-financial Business Credit", "Non-financial business"),
 }
+GROWTH_RATE_LINES = {  # label: (months compounded, line width); each rate annualised by compounding
+    "1-month annualised": (1, 0.75),
+    "3-month annualised": (3, 1.5),
+    "12-month": (12, 2.5),
+}
+GROWTH_RATE_YEARS = 10  # window of the growth-rate charts
 LEGEND_HEADROOM = 0.35  # empty space above the bars, as a share of their y-range, for the legend
 
 # ADI funding (D12)
@@ -423,7 +433,7 @@ def credit_growth(data: MoneyData) -> None:
 
 def borrower_credit_growth(data: MoneyData) -> None:
     """Chart credit growth, in total and by borrower: monthly as bars, 12-month ended as a line."""
-    for stem, chart_title in BORROWER_GROWTH_CHARTS.items():
+    for stem, (name, _) in CREDIT_AGGREGATES.items():
         annual_title = f"Credit; {stem}; 12-month ended growth"
         titles = (annual_title, f"Credit; {stem}; Monthly growth")  # annual first, as growth_plot wants
         growth = pd.concat([_by_title(data, "D1", title) for title in titles], axis=1).dropna()
@@ -432,11 +442,85 @@ def borrower_credit_growth(data: MoneyData) -> None:
             growth,
             function=mg.growth_plot_finalise,
             starts=monthly_plot_times,
-            title=chart_title,
+            title=f"{name}: Growth",
             ylabel="Per cent",
             rfooter=f"{SOURCE} D1",
             lfooter=f"Australia. {type_note} Data to {growth.index[-1]}. ",
             pre_tag="d1-",
+        )
+
+
+def borrower_credit_growth_rates(data: MoneyData) -> None:
+    """Chart credit growth, in total and by borrower, compounded from monthly growth over 1, 3 and 12 months."""
+    for stem, (name, _) in CREDIT_AGGREGATES.items():
+        monthly_title = f"Credit; {stem}; Monthly growth"
+        factors = 1 + _by_title(data, "D1", monthly_title) / PERCENT
+        rates = pd.DataFrame(
+            {
+                label: (factors.rolling(months).apply(np.prod, raw=True) ** (MONTHS_PER_YEAR / months) - 1)
+                * PERCENT
+                for label, (months, _) in GROWTH_RATE_LINES.items()
+            }
+        )
+        published = _by_title(data, "D1", f"Credit; {stem}; 12-month ended growth")
+        gap = (rates["12-month"] - published).abs().max()
+        print(f"{name}: largest gap between compounded and published 12-month growth = {gap:.2f} ppt")
+
+        start = rates.index[-1] - GROWTH_RATE_YEARS * MONTHS_PER_YEAR
+        type_note = _type_note(_meta_value(data, "D1", monthly_title, "Type"))
+        mg.line_plot_finalise(
+            rates.loc[start:],
+            width=[width for _, width in GROWTH_RATE_LINES.values()],
+            title=f"{name}: Growth Rates",
+            ylabel="Per cent",
+            rfooter=f"{SOURCE} D1",
+            lfooter=f"Australia. {type_note} Compound growth. Data to {rates.index[-1]}. ",
+            legend={"loc": "upper left", "fontsize": "small"},
+            y0=True,
+            annotate=True,
+            pre_tag="d1-",
+        )
+
+
+def borrower_credit_levels(data: MoneyData) -> None:
+    """Chart credit outstanding, in total and by borrower, as published and break-adjusted.
+
+    D2 levels are not adjusted for series breaks; D1 growth is. The break-adjusted level is
+    backcast from the latest published level with D1 monthly growth. Full history and the
+    most recent decade.
+    """
+    for d1_stem, (name, d2_stem) in CREDIT_AGGREGATES.items():
+        level_title = f"Credit; {d2_stem}; Seasonally adjusted"
+        published = _by_title(data, "D2", level_title)
+        growth = _by_title(data, "D1", f"Credit; {d1_stem}; Monthly growth")
+        months = pd.period_range(growth.index[0], growth.index[-1], freq="M")
+        if len(months) != len(growth):
+            raise ValueError(f"RBA D1: {len(months) - len(growth)} months missing from {d1_stem} growth")
+
+        # chain D1 growth from the month before it starts, then scale to the latest month both tables share
+        chained = pd.concat([pd.Series([1.0], index=[growth.index[0] - 1]), (1 + growth / PERCENT).cumprod()])
+        anchor = min(published.index[-1], chained.index[-1])
+        adjusted = chained / chained.loc[anchor] * published.loc[anchor]
+        start = max(published.index[0], adjusted.index[0])
+        gap = (published.loc[start] / adjusted.loc[start] - 1) * PERCENT
+        print(f"{name}: published level at {start} is {gap:+.1f}% against break-adjusted")
+
+        frame = pd.DataFrame({"As published (D2)": published, "Break-adjusted": adjusted}).loc[start:anchor]
+        frame, unit = ra.recalibrate(frame, _meta_value(data, "D2", level_title, "Units"))
+        caveat = HOUSING_CREDIT_CAVEAT if "housing" in d2_stem else ""
+        type_note = _type_note(_meta_value(data, "D2", level_title, "Type"))
+        mg.multi_start(
+            frame,
+            function=mg.line_plot_finalise,
+            starts=decade_starts,
+            title=f"{name}: Stock Outstanding",
+            ylabel=unit,
+            annotate=True,
+            legend={"loc": "upper left", "fontsize": "small"},
+            rfooter=f"{SOURCE} D1, D2",
+            lfooter=f"Australia. {type_note} Break-adjusted: backcast from the {anchor} level with D1 growth. "
+            f"{caveat}",
+            pre_tag="d2-",
         )
 
 
@@ -637,6 +721,8 @@ CHARTS = (
     (velocity_of_money, ()),
     (credit_growth, ()),
     (borrower_credit_growth, ()),
+    (borrower_credit_growth_rates, ()),
+    (borrower_credit_levels, ()),
     (credit_vs_broad_money, ()),
     (credit_contributions, ()),
     (funding_contributions, ()),

@@ -4,7 +4,8 @@ Employers can raise pay by expected inflation plus productivity growth without s
 margins or pushing up prices. The benchmark here takes the RBA's 2.5% target for expected
 inflation and the trend in GDP per hour worked for productivity; wage growth persistently
 above it is cost pressure on prices. Two versions: private-sector wages, which are set in
-the labour market, and all sectors, which adds the public sector's administered pay.
+the labour market, and all sectors, which adds the public sector's administered pay. Each
+is drawn twice: with the productivity trend's COVID swing flattened, and without.
 """
 
 # --- dependencies
@@ -34,20 +35,22 @@ QUARTERS_PER_YEAR = 4
 PERCENT = 100
 SOURCE = "ABS: 5206.0, 6202.0, 6345.0"
 BENCHMARK = f"{INFLATION_TARGET}% target + productivity trend ({TREND_HENDERSON_TERMS}-term Henderson)"
-LHEADER = (
-    f"Productivity trend: GDP per hour worked, {TREND_YEARS}-year CAGR, Henderson smoothed; "
-    f"COVID swing flattened {COVID_FLAT_FROM}-{COVID_FLAT_TO}"
-)
+TREND_NOTE = f"Productivity trend: GDP per hour worked, {TREND_YEARS}-year CAGR, Henderson smoothed; "
+LHEADERS = {  # flatten_covid: left header
+    True: f"{TREND_NOTE}COVID swing flattened {COVID_FLAT_FROM}-{COVID_FLAT_TO}",
+    False: f"{TREND_NOTE}no COVID adjustment",
+}
+TITLE_SUFFIXES = {True: "", False: ": No COVID Adjustment"}  # flatten_covid: added to the chart title
 SECTORS = {"private": "WPI private", "public": "WPI public", "all": "WPI"}
 
 
 # --- data
 @dataclass(frozen=True)
 class BenchmarkData:
-    """Annual WPI growth by sector, the benchmark, and each sector's correlation with unemployment."""
+    """WPI growth by sector, the benchmark (by flatten_covid) and each sector's unemployment correlation."""
 
     growth: pd.DataFrame  # columns "private", "public", "all"
-    benchmark: pd.Series
+    benchmarks: dict[bool, pd.Series]  # flatten_covid: benchmark
     correlation: dict[str, float]  # annual WPI growth against the unemployment rate
     window: tuple[pd.Period, pd.Period]
 
@@ -63,20 +66,22 @@ def fetch() -> BenchmarkData:
     growth = pd.DataFrame(by_sector)
     if growth.dropna().empty:
         raise ValueError("No WPI growth to chart")
-    trend, _units = get_productivity_trend()
-    compounded = ((1 + INFLATION_TARGET / PERCENT) * (1 + trend / PERCENT) - 1) * PERCENT
-    benchmark = compounded.reindex(growth.index).rename(BENCHMARK)
+    benchmarks = {}
+    for flatten_covid in LHEADERS:
+        trend, _units = get_productivity_trend(flatten_covid=flatten_covid)
+        compounded = ((1 + INFLATION_TARGET / PERCENT) * (1 + trend / PERCENT) - 1) * PERCENT
+        benchmarks[flatten_covid] = compounded.reindex(growth.index).rename(BENCHMARK)
 
     monthly, _units, _stype = get_unemployment_rate()
     unemployment = monthly.groupby(pd.PeriodIndex(monthly.index).asfreq("Q")).mean()
     paired = growth.join(unemployment.rename("unemployment"), how="inner").dropna()
     correlation = {sector: float(paired[sector].corr(paired["unemployment"])) for sector in SECTORS}
-    return BenchmarkData(growth, benchmark, correlation, (paired.index[0], paired.index[-1]))
+    return BenchmarkData(growth, benchmarks, correlation, (paired.index[0], paired.index[-1]))
 
 
 # --- helpers
-def _plot(data: BenchmarkData, sector: str, *, title: str, label: str) -> None:
-    frame = pd.DataFrame({label: data.growth[sector], BENCHMARK: data.benchmark}).dropna()
+def _plot(data: BenchmarkData, sector: str, *, title: str, label: str, flatten_covid: bool) -> None:
+    frame = pd.DataFrame({label: data.growth[sector], BENCHMARK: data.benchmarks[flatten_covid]}).dropna()
     start, end = data.window
     r = data.correlation
     correlation_note = (  # private pay tracks unemployment more closely than public
@@ -87,10 +92,10 @@ def _plot(data: BenchmarkData, sector: str, *, title: str, label: str) -> None:
     mg.line_plot(frame, ax=ax, style=["-", "--"], annotate=True, rounding=1)
     mg.finalise_plot(
         ax,
-        title=title,
+        title=f"{title}{TITLE_SUFFIXES[flatten_covid]}",
         ylabel="Per cent per year",
         legend={"loc": "best", "fontsize": "small"},
-        lheader=LHEADER,
+        lheader=LHEADERS[flatten_covid],
         lfooter=f"Australia. Seasonally adjusted. {correlation_note}",
         rfooter=SOURCE,
     )
@@ -98,23 +103,27 @@ def _plot(data: BenchmarkData, sector: str, *, title: str, label: str) -> None:
 
 # --- charts
 def private_sector(data: BenchmarkData) -> None:
-    """Private-sector WPI growth against 2.5% inflation plus the productivity trend."""
-    _plot(
-        data,
-        "private",
-        title="Private Wages Against 2.5% Inflation Plus Productivity",
-        label="Private-sector WPI growth",
-    )
+    """Private-sector WPI growth against 2.5% plus the productivity trend, with and without COVID adjustment."""
+    for flatten_covid in LHEADERS:
+        _plot(
+            data,
+            "private",
+            title="Private Wages Against 2.5% Inflation Plus Productivity",
+            label="Private-sector WPI growth",
+            flatten_covid=flatten_covid,
+        )
 
 
 def all_sectors(data: BenchmarkData) -> None:
-    """All-sectors WPI growth (private and public) against 2.5% inflation plus the productivity trend."""
-    _plot(
-        data,
-        "all",
-        title="All Wages Against 2.5% Inflation Plus Productivity",
-        label="WPI growth, private and public",
-    )
+    """All-sectors WPI growth against 2.5% plus the productivity trend, with and without COVID adjustment."""
+    for flatten_covid in LHEADERS:
+        _plot(
+            data,
+            "all",
+            title="All Wages Against 2.5% Inflation Plus Productivity",
+            label="WPI growth, private and public",
+            flatten_covid=flatten_covid,
+        )
 
 
 # --- table of contents, in run order
