@@ -61,6 +61,12 @@ CORE = {
     "Monthly Trimmed Mean CPI (SA)": (MONTHLY, "Trimmed Mean", SEASONALLY_ADJUSTED),
     "Monthly Weighted Median CPI (SA)": (MONTHLY, "Weighted Median", SEASONALLY_ADJUSTED),
 }
+# label: the MEASURES spliced for it, highest priority first
+LONG_RUN = {
+    "Headline CPI (SA)": ("Monthly Headline CPI (SA)", "Qrtly Headline CPI (SA)"),
+    "Trimmed Mean CPI (SA)": ("Monthly Trimmed Mean CPI (SA)", "Qrtly Trimmed Mean CPI (SA)"),
+}
+SERIES_BREAK_LINE = {"color": "grey", "linestyle": ":", "linewidth": 1}
 TREND = {
     "Headline (SA)": (MONTHLY, "All groups CPI, seasonally adjusted", SEASONALLY_ADJUSTED),
     "Trimmed Mean (SA)": (MONTHLY, "Trimmed Mean", SEASONALLY_ADJUSTED),
@@ -219,6 +225,33 @@ def cpi_measures(release: AbsRelease) -> None:
         axhspan=ANNUAL_CPI_TARGET_RANGE,
         legend={"loc": "best", "ncol": 2, "fontsize": "x-small"},
         lfooter=LFOOTER + APPENDIX_NOTE,
+        rfooter=release.source,
+        y0=True,
+    )
+
+
+def headline_trimmed_long_run(release: AbsRelease) -> None:
+    """Annual growth in headline and trimmed mean CPI: quarterly, then monthly once both have monthly growth."""
+    annual = {label: series.dropna() for label, series in _annual_growth(release, MEASURES).items()}
+    frame = pd.DataFrame(
+        {
+            label: ra.splice([annual[monthly], annual[quarterly]], rebase=False)[0]
+            for label, (monthly, quarterly) in LONG_RUN.items()
+        }
+    ).dropna()
+    if frame.empty:
+        raise ValueError("No months common to headline and trimmed mean CPI growth")
+    series_break = max(annual[monthly].index[0] for monthly, _quarterly in LONG_RUN.values())
+    line_plot_finalise(
+        frame,
+        title="Australian CPI Inflation: Headline and Trimmed Mean, Quarterly then Monthly",
+        ylabel=ANNUAL_PCT,
+        annotate=True,
+        rounding=CORE_ROUNDING,
+        axhspan=ANNUAL_CPI_TARGET_RANGE,
+        axvline=SERIES_BREAK_LINE | {"x": series_break, "label": f"Series break: monthly CPI from {series_break}"},
+        legend={"loc": "best", "fontsize": "x-small"},
+        lfooter=f"Australia. {SERIES_TYPE_NOTES[SEASONALLY_ADJUSTED]} {APPENDIX_NOTE}",
         rfooter=release.source,
         y0=True,
     )
@@ -407,6 +440,7 @@ def level_bias(release: AbsRelease) -> None:
 # --- table of contents, in run order
 CHARTS = (
     (cpi_measures, ()),
+    (headline_trimmed_long_run, ()),
     (growth, ()),
     (core_measures, ()),
     (trend_annualised, ()),

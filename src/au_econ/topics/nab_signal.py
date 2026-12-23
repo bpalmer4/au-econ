@@ -47,7 +47,7 @@ TITLE = "NAB Labour Signal"
 # NAB business conditions as NAB publishes them (whole numbers), by month; add each new month.
 # Months RBA H3 does not yet carry are appended to the series. Months it does carry are kept:
 # each run checks NAB_LONG_RUN_AVERAGE against them.
-NAB_HEADLINES: dict[str, float] = {"2026-07": 4, "2026-08": -1, "2026-10": -2, "2026-11": -11}
+NAB_HEADLINES: dict[str, float] = {"2026-07": 4, "2026-08": -1, "2026-09": -1, "2026-10": -2, "2026-11": -11}
 HEADLINE_ROUNDING = 0.5  # NAB rounds its headline to whole numbers
 
 # Added to RBA H3 (deviation from NAB's long-run average) to give NAB's headline; see the docstring.

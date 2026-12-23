@@ -68,7 +68,7 @@ GROUP_COLUMN, DETAIL_COLUMN = 1, 2  # the most detailed label is in DETAIL_COLUM
 FOOTNOTE = r"\([a-z]\)"  # footnote markers such as (h), renumbered between releases
 PATHWAYS = {  # chart label: Table 4.1 rows summed
     "Permanent: Skilled": ["Skilled (permanent)"],
-    "Permanent: Family/Hum/Other": ["Family", "Special eligibility & humanitarian", "Other (permanent)"],
+    "Permanent: Family/Hum/Other": ["Family", "Humanitarian", "Other (permanent)"],
     "Temporary: Student": ["Student"],
     "Temporary: Skilled": ["Skilled (temporary)"],
     "Temporary: Working holiday": ["Working holiday"],

@@ -10,6 +10,7 @@ numbers before use.
 # --- dependencies
 from dataclasses import dataclass
 
+import matplotlib.pyplot as plt
 import mgplot as mg
 import pandas as pd
 import readabs as ra
@@ -45,6 +46,13 @@ RBA_SERIES = {
 TEN_YEAR_DAILY = RBA_SERIES["10-year bond yield, daily"]
 TEN_YEAR_MONTHLY = RBA_SERIES["10-year bond yield, monthly"]
 OVERNIGHT_DAILY = RBA_SERIES["Interbank overnight cash rate, daily"]
+
+# the notional bond priced from the 10-year yield: the terms of the ASX 10-year bond futures contract
+NOTIONAL_COUPON = 6  # per cent per annum
+NOTIONAL_YEARS = 10
+COUPONS_PER_YEAR = 2
+FACE_VALUE = 100  # dollars
+PANELS_FIGSIZE = (9.0, 6.5)  # inches: taller than the single-panel default, to fit two panels
 
 # nominal GDP growth against the bond yield
 CAGR_YEARS = 10
@@ -222,6 +230,41 @@ def long_run_ten_year(data: BondData) -> None:
     )
 
 
+def bond_price(data: BondData) -> None:
+    """Chart the daily 10-year yield above the price of a notional fixed-coupon bond at that yield.
+
+    The bond has a full ten years to run on every date, so the price is the yield restated,
+    not the return from holding a bond.
+    """
+    ten_year = _spliced(data, ("F2", TEN_YEAR_DAILY), ("Z:F2-Daily-2013", TEN_YEAR_DAILY))
+    if ten_year.empty or (ten_year <= 0).any():
+        raise ValueError("The 10-year yields are empty or not all positive, so cannot be priced")
+    period_yield = ten_year / PERCENT / COUPONS_PER_YEAR
+    discount = (1 + period_yield) ** -(NOTIONAL_YEARS * COUPONS_PER_YEAR)
+    coupon = FACE_VALUE * NOTIONAL_COUPON / PERCENT / COUPONS_PER_YEAR
+    price = coupon * (1 - discount) / period_yield + FACE_VALUE * discount
+
+    yield_colour, price_colour = get_color_list(2)
+    _fig, (yield_ax, price_ax) = plt.subplots(2, 1, figsize=PANELS_FIGSIZE, sharex=True)
+    mg.line_plot(ten_year, ax=yield_ax, color=yield_colour, annotate=True, rounding=2)
+    mg.finalise_plot(yield_ax, title="10-year Government Bond Yield", ylabel="Per cent per annum", axes_only=True)
+    mg.line_plot(price, ax=price_ax, color=price_colour, annotate=True, rounding=1)
+    mg.finalise_plot(
+        price_ax,
+        title=f"Price of a Notional 10-year Bond with a {NOTIONAL_COUPON}% Coupon",
+        ylabel=f"Price per ${FACE_VALUE} face value",
+        axhline={"y": FACE_VALUE, "color": "black", "linestyle": "--", "linewidth": 0.75},
+        suptitle="Australian 10-year Bonds: Yield and Price",
+        filename="australian-10-year-bonds-yield-and-price",
+        rfooter=f"{SOURCE} F2",
+        lfooter=(
+            "Australia. Price calculated from the yield: half-yearly coupons, always 10 years to maturity. "
+            f"Data up to {ten_year.index[-1]}. "
+        ),
+        figsize=PANELS_FIGSIZE,
+    )
+
+
 def term_spread(data: BondData) -> None:
     """Chart the 10-year yield less the overnight cash rate: monthly to Dec-1994, daily thereafter.
 
@@ -305,6 +348,7 @@ CHARTS = (
     (yield_inversions, ()),
     (stacked_yield_inversions, ()),
     (long_run_ten_year, ()),
+    (bond_price, ()),
     (term_spread, ()),
     (gdp_growth_vs_bond_yield, ()),
 )

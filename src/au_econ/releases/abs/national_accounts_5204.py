@@ -45,6 +45,13 @@ SURPLUS_AND_GVA = {  # {label: (table, description)}, current prices
     "mining gva": (GVA_BY_INDUSTRY, "Mining (B) ;  Current prices ;"),
     "dwellings gva": (GVA_BY_INDUSTRY, "Ownership of dwellings ;  Current prices ;"),
 }
+INCOME_FROM_GDP = "5204006_Income_from_GDP"
+PROFITS_AND_INCOME = {  # {label: (table, description)}, current prices
+    "profits": (INCOME_FROM_GDP, "Total corporations ;  Gross operating surplus ;"),
+    "mining surplus": SURPLUS_AND_GVA["mining surplus"],
+    "income": (INCOME_FROM_GDP, "Total factor income ;"),
+    "mining income": (FACTOR_INCOME, "Mining ;  Total factor income ;"),
+}
 MILLIONS = "$ Millions"
 PERCENT = 100
 
@@ -53,6 +60,23 @@ PERCENT = 100
 def fetch() -> AbsRelease:
     """Fetch the release once; every chart function receives it."""
     return fetch_release(CATALOGUE)
+
+
+# --- helpers
+def _dollar_series(release: AbsRelease, specs: dict[str, tuple[str, str]]) -> dict[str, pd.Series]:
+    """Return each labelled (table, description) series, all of them in $ millions."""
+    parts = {}
+    for label, (table, did) in specs.items():
+        _table, series_id, units = ra.find_abs_id(
+            release.meta, {table: mc.table, did: mc.did}, exact_match=True, verbose=False
+        )
+        if units != MILLIONS:
+            raise ValueError(f"Expected {MILLIONS} for {did}, got {units}")
+        series = release.data[table][series_id].dropna()
+        if series.empty:
+            raise ValueError(f"No data for {did}")
+        parts[label] = series
+    return parts
 
 
 # --- charts
@@ -95,17 +119,7 @@ def ms_productivity(release: AbsRelease) -> None:
 
 def profit_share(release: AbsRelease) -> None:
     """Chart gross operating surplus and mixed income as a share of GVA: all, excluding mining, and dwellings."""
-    parts = {}
-    for label, (table, did) in SURPLUS_AND_GVA.items():
-        _table, series_id, units = ra.find_abs_id(
-            release.meta, {table: mc.table, did: mc.did}, exact_match=True, verbose=False
-        )
-        if units != MILLIONS:
-            raise ValueError(f"Expected {MILLIONS} for {did}, got {units}")
-        series = release.data[table][series_id].dropna()
-        if series.empty:
-            raise ValueError(f"No data for {did}")
-        parts[label] = series
+    parts = _dollar_series(release, SURPLUS_AND_GVA)
     surplus, gva = parts["surplus"], parts["gva"]
     ex_mining_surplus = surplus - parts["mining surplus"]
     ex_mining_gva = gva - parts["mining gva"]
@@ -140,9 +154,44 @@ def profit_share(release: AbsRelease) -> None:
     )
 
 
+def corporate_profit_share(release: AbsRelease) -> None:
+    """Chart corporations' gross operating surplus as a share of total factor income: all, and excluding mining.
+
+    Mining's surplus is not split between corporations and unincorporated businesses, so all
+    of it is taken off corporate profits.
+    """
+    parts = _dollar_series(release, PROFITS_AND_INCOME)
+    profits, income = parts["profits"], parts["income"]
+    shares = (
+        pd.DataFrame(
+            {
+                "All industries": profits / income,
+                "Excluding mining": (profits - parts["mining surplus"]) / (income - parts["mining income"]),
+            }
+        )
+        .mul(PERCENT)
+        .dropna()
+    )
+    if shares.empty:
+        raise ValueError("No overlapping years for profits and total factor income")
+    mg.line_plot_finalise(
+        shares,
+        title="Profit Share of Total Factor Income",
+        ylabel="Per cent of total factor income",
+        xlabel=FINANCIAL_YEAR,
+        annotate=True,
+        rounding=1,
+        legend=True,
+        lheader="Mining is removed from both profits and income; all mining surplus treated as corporate.",
+        rfooter=release.source,
+        lfooter="Australia. Original series. Current prices. Profits: corporations' gross operating surplus. ",
+    )
+
+
 # --- table of contents, in run order
 CHARTS = (
     (headline_growth, ()),
     (ms_productivity, ()),
     (profit_share, ()),
+    (corporate_profit_share, ()),
 )

@@ -31,7 +31,7 @@ ASGS_RA_URL = (
 )
 RA_WORKBOOK, RA_SHEET = "RA_2021_AUST.xlsx", "SA1_RA_2021_AUST"
 INCOME_WORKBOOK_PREFIX, INCOME_SHEET = "Table 5 - Employee income", "Table 5.4"
-INCOME_HEADER_ROWS = [5, 6]
+INCOME_HEADING = "SA2"  # first cell of the row of column headings
 SA2_DIGITS = 9
 SUM_PREFIX, EARNERS_PREFIX = "Sum ($)_", "Earners (persons)_"
 RA_ORDER = [
@@ -73,21 +73,31 @@ def fetch() -> IncomeData:
     """Fetch the SA2 income table and the SA2-to-Remoteness-Area mapping."""
     # Table 5.4, employee income by SA2, one column pair (earners, sum) per year
     raw = landing_page_workbook(INCOME_URL, lambda name: name.startswith(INCOME_WORKBOOK_PREFIX))
-    income = pd.read_excel(BytesIO(raw), sheet_name=INCOME_SHEET, header=INCOME_HEADER_ROWS)
-    names: list[str] = []
-    for column in income.columns:
-        if not isinstance(column, tuple):
-            raise TypeError("Expected a two-row header")
-        top, bottom = column
-        names.append(str(bottom) if "Unnamed" in str(top) else f"{top}_{bottom}")
-    income.columns = pd.Index(names)
+    sheet = pd.read_excel(BytesIO(raw), sheet_name=INCOME_SHEET, header=None)
+    # the heading row starts with "SA2"; the row above it names each block of years, in its first column only
+    heading_rows = [row for row, cell in enumerate(sheet.iloc[:, 0]) if cell == INCOME_HEADING]
+    if len(heading_rows) != 1 or heading_rows[0] == 0:
+        raise ValueError(f"ABS 6524.0.55.002: expected one '{INCOME_HEADING}' heading row, found {heading_rows}")
+    heading = heading_rows[0]
+    blocks = sheet.iloc[heading - 1].ffill()
+    income = sheet.iloc[heading + 1 :].copy()
+    income.columns = pd.Index(
+        [
+            str(bottom) if pd.isna(top) else f"{top}_{bottom}"
+            for top, bottom in zip(blocks, sheet.iloc[heading], strict=True)
+        ]
+    )
     income = income.rename(columns={"SA2": "SA2_CODE", "SA2 NAME": "SA2_NAME"})
     # keep only 9-digit SA2 codes (drop the state and national rows)
     income = income[income["SA2_CODE"].astype(str).str.match(rf"^\d{{{SA2_DIGITS}}}$", na=False)].copy()
     income["SA2_CODE"] = income["SA2_CODE"].astype(str)
     for year in _years(income):
         for column in (f"{EARNERS_PREFIX}{year}", f"{SUM_PREFIX}{year}"):
-            income[column] = pd.to_numeric(income[column], errors="coerce")  # 'np' = not published
+            # some releases hold the numbers as text with thousands commas; 'np' = not published
+            digits = income[column].astype(str).str.replace(",", "", regex=False)
+            income[column] = pd.to_numeric(digits, errors="coerce")
+            if income[column].isna().all():
+                raise ValueError(f"ABS 6524.0.55.002: no numbers in {column}")
 
     # each SA2's modal Remoteness Area name, from the SA1-level ASGS mapping
     raw = landing_page_workbook(ASGS_RA_URL, lambda name: name == RA_WORKBOOK)
