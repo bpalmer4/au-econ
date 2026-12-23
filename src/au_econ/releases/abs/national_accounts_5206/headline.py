@@ -210,8 +210,9 @@ DWELLINGS_GFCF_DID = "Private ;  Gross fixed capital formation - Dwellings - Tot
 NFC_SURPLUS_DID = "Gross operating surplus ;"
 NFC_DEPRECIATION_DID = "Consumption of fixed capital ;"
 
-# labour and profit shares of GDP
+# labour and profit shares of GDP, and the labour share of gross domestic income
 GDP_CP_DID = "Gross domestic product: Current prices ;"
+GDI_DIDS = ("Total factor income ;", "Taxes less subsidies on production and imports ;")  # sum to nominal GDI
 CORPORATE_GOS_DID = "Total corporations ;  Gross operating surplus ;"
 
 # nominal GDP and GDP per capita growth
@@ -899,15 +900,21 @@ def investment_to_earnings(release: AbsRelease) -> None:
     )
 
 
-def _share_of_gdp(release: AbsRelease, *, did: str, name: str, title: str, note: str, pre_tag: str) -> None:
-    """Chart one Income from GDP series as a share of published nominal GDP."""
-    _table, gdp_id, _units = ra.find_abs_id(
-        release.meta,
-        {KEY_AGGS: mc.table, SA: mc.stype, GDP_CP_DID: mc.did, MILLIONS: mc.unit},
-        exact_match=True,
-        verbose=False,
-    )
-    gdp = release.data[KEY_AGGS][gdp_id].dropna()
+def _share_of_gdp(
+    release: AbsRelease, *, did: str, name: str, title: str, note: str, pre_tag: str, use_gdi: bool = False
+) -> None:
+    """Chart one Income from GDP series as a share of published nominal GDP, or of nominal GDI."""
+    if use_gdi:
+        factor_income, net_taxes = (_get(release, gdi_did, INCOME_FROM_GDP) for gdi_did in GDI_DIDS)
+        total, total_name = factor_income + net_taxes, "GDI"
+    else:
+        _table, gdp_id, _units = ra.find_abs_id(
+            release.meta,
+            {KEY_AGGS: mc.table, SA: mc.stype, GDP_CP_DID: mc.did, MILLIONS: mc.unit},
+            exact_match=True,
+            verbose=False,
+        )
+        total, total_name = release.data[KEY_AGGS][gdp_id].dropna(), "GDP"
     _table, part_id, _units = ra.find_abs_id(
         release.meta,
         {INCOME_FROM_GDP: mc.table, SA: mc.stype, did: mc.did},
@@ -915,16 +922,16 @@ def _share_of_gdp(release: AbsRelease, *, did: str, name: str, title: str, note:
         verbose=False,
     )
     part = release.data[INCOME_FROM_GDP][part_id].dropna()
-    share = (part / gdp * PERCENT).dropna()
+    share = (part / total * PERCENT).dropna()
     if share.empty:
-        raise ValueError(f"No overlapping periods for {name} and nominal GDP")
-    share.name = f"{name} share of GDP"
+        raise ValueError(f"No overlapping periods for {name} and nominal {total_name}")
+    share.name = f"{name} share of {total_name}"
     multi_start(
         share,
         function=line_plot_finalise,
         starts=quarterly_plot_times,
         title=title,
-        ylabel="Per cent of nominal GDP",
+        ylabel=f"Per cent of nominal {total_name}",
         annotate=True,
         rounding=1,
         rfooter=release.source,
@@ -942,6 +949,19 @@ def labour_share(release: AbsRelease) -> None:
         title="Compensation of Employees: Share of Nominal GDP",
         note="",
         pre_tag="coe-share-",
+    )
+
+
+def labour_share_of_income(release: AbsRelease) -> None:
+    """Compensation of employees as a share of nominal gross domestic income."""
+    _share_of_gdp(
+        release,
+        did=COE_DID,
+        name="COE",
+        title="Compensation of Employees: Share of Gross Domestic Income",
+        note="GDI = factor income + net taxes on production. ",
+        pre_tag="coe-share-",
+        use_gdi=True,
     )
 
 
@@ -977,5 +997,6 @@ CHARTS = (
     (market_sector_shares, ()),
     (investment_to_earnings, ()),
     (labour_share, ()),
+    (labour_share_of_income, ()),
     (profit_share, ()),
 )

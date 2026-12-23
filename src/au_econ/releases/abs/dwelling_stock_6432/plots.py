@@ -49,6 +49,14 @@ STANDARD_STARTS = quarterly_plot_times
 WINDOW_TAGS = ("complete", "recent")
 
 
+def _provisional_caution(release: AbsRelease, ratio: pd.Series) -> dict[str, str]:
+    """Return an lheader caution if the ratio includes the provisional latest dwelling count, else nothing."""
+    latest = ratio.index[-1]
+    if latest != get_dwellings_count(release).index[-1]:
+        return {}
+    return {"lheader": f"Caution: the {latest} dwelling count is provisional, usually revised down. "}
+
+
 def plot_adults_per_dwelling(
     release: AbsRelease,
     dwellings: pd.Series | None = None,
@@ -68,6 +76,7 @@ def plot_adults_per_dwelling(
         "annotate": True,
         "rounding": 3,
         "pre_tag": pre_tag,
+        **_provisional_caution(release, ratio),
     }
     line_plot_finalise(ratio, title="Adults per Dwelling", **common)
     if with_postcovid:
@@ -94,6 +103,7 @@ def plot_civ_pop_15_per_dwelling(
         "annotate": True,
         "rounding": 3,
         "pre_tag": pre_tag,
+        **_provisional_caution(release, ratio),
     }
     line_plot_finalise(ratio, title="Civilian Population 15+ per Dwelling", **common)
     if with_postcovid:
