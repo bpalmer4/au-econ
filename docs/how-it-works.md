@@ -193,14 +193,15 @@ Rules of thumb:
 ### Caching
 
 - **On disk, across runs.** Both caches ask the server whether it has a newer file (its
-  `Last-Modified` date) and download only if so. They differ when the server cannot be
-  reached:
-  - readabs (ABS and RBA, cached in `.readabs_cache/`) falls back to the cached copy and
-    prints `WARNING: could not download fresh data ... this data may be out of date.` The
-    charts still draw, from the last data you downloaded.
-  - `sources/http_cache.py` (FRED, OECD, BIS, World Bank, DB.nomics and the other
-    providers, cached in `CACHE/`) mostly raises instead, so those modules FAIL. A few
-    sources ask it for a fallback (`fallback=True`) and use the cached copy.
+  `Last-Modified` date) and download only if so. When a download fails, both use the cached
+  copy and print a `WARNING:`, so the charts still draw, from the last data you downloaded.
+  With no cached copy they raise, and the module FAILs.
+  - readabs caches ABS and RBA files in `.readabs_cache/`.
+  - `sources/http_cache.py` caches the other providers (FRED, OECD, BIS, World Bank and
+    more), and the ABS and RBA files readabs does not read, in `CACHE/`. A caller that must
+    not use an old copy passes `fallback=False`.
+  - Some sources fetch without either cache (DB.nomics, CME, Yahoo and other live prices),
+    so those modules FAIL when that fetch does.
 - **In memory, within one run.** The `series/` getters are cached with
   `functools.cache`, so ten modules asking for the cash rate in one run download it once.
   They return copies, so a chart that changes its data cannot corrupt the cache.

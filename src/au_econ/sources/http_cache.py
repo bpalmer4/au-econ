@@ -7,10 +7,12 @@ Two rules, chosen by the caller:
 - get_recent: a cached file is used while it is younger than a given age (or forever,
   with no age), for servers whose Last-Modified cannot be trusted.
 
-Both take request headers (some servers refuse a request without a browser User-Agent),
-and a fallback option: when a download fails and a cached copy exists, the cached copy is
-returned with a printed warning instead of raising. Messages name the URL but never its
-params, so params may carry an API key.
+Both take request headers (some servers refuse a request without a browser User-Agent).
+When a download fails and a cached copy exists, both return the cached copy with a printed
+warning; they raise if there is no cached copy, or if the caller passes fallback=False.
+get_recent can also be given a pattern the content must match, because some sites answer a
+script with a bot-check page, marked as a success, in place of the page asked for.
+Messages name the URL but never its params, so params may carry an API key.
 """
 
 import re
@@ -45,10 +47,17 @@ class HttpError(Exception):
     """A URL could not be retrieved."""
 
 
-def _check(url: str, response: requests.Response) -> None:
-    """Raise if the request failed; the message names the URL but never its parameters."""
+def _matches(content: bytes, pattern: re.Pattern[str] | None) -> bool:
+    """Return whether the pattern is found in the content, read as UTF-8; True with no pattern."""
+    return pattern is None or pattern.search(content.decode("utf-8", errors="replace")) is not None
+
+
+def _check(url: str, response: requests.Response, must_match: re.Pattern[str] | None = None) -> None:
+    """Raise if the request failed or its content lacks the pattern; the message never names the URL's params."""
     if response.status_code != OK:
         raise HttpError(f"Problem {response.status_code} accessing: {url}")
+    if not _matches(response.content, must_match):
+        raise HttpError(f"Not the expected page (a bot check?): {url}")
 
 
 def _cache_file(url: str, params: dict[str, str] | None, prefix: str) -> tuple[str, Path]:
@@ -76,20 +85,24 @@ def get_recent(
     timeout: int = TIMEOUT,
     *,
     headers: dict[str, str] | None = None,
-    fallback: bool = False,
+    fallback: bool = True,
+    must_match: re.Pattern[str] | None = None,
 ) -> bytes:
     """Return the contents of url (with query params), from the cache if saved less than max_age ago.
 
     max_age None keeps a cached file forever (for data that cannot change).
+    must_match is a pattern found in any good copy: a download without it is a failed download,
+    and is not saved; a cached file without it is not used.
     """
     full_url, file = _cache_file(url, params, prefix)
-    if file.is_file() and (max_age is None or time.time() - file.stat().st_mtime < max_age.total_seconds()):
+    cached = file.is_file() and _matches(file.read_bytes(), must_match)
+    if cached and (max_age is None or time.time() - file.stat().st_mtime < max_age.total_seconds()):
         return file.read_bytes()
     try:
         response = requests.get(full_url, headers=headers, allow_redirects=True, timeout=timeout)
-        _check(url, response)
+        _check(url, response, must_match)
     except (requests.RequestException, HttpError) as error:
-        if fallback and file.is_file():
+        if fallback and cached:
             return _cached_instead(url, file, error)
         raise
     file.write_bytes(response.content)
@@ -103,7 +116,7 @@ def get_file(
     timeout: int = TIMEOUT,
     *,
     headers: dict[str, str] | None = None,
-    fallback: bool = False,
+    fallback: bool = True,
 ) -> bytes:
     """Return the contents of url (with query params), from the cache when it is fresh."""
     full_url, file = _cache_file(url, params, prefix)

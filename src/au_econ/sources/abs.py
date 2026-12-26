@@ -16,7 +16,6 @@ from urllib.parse import unquote, urljoin
 
 import pandas as pd
 import readabs as ra
-import requests
 import sdmxabs as sa
 from readabs.get_abs_links import get_abs_links
 
@@ -86,10 +85,13 @@ def fetch_release(cat: str, **kwargs: Unpack[ReadArgs]) -> AbsRelease:
 
 
 def latest_data_cube_url(release_page: str, cube: str) -> str:
-    """Return the URL of a data cube workbook (e.g. "34070DO004") linked from an ABS latest-release page."""
-    response = requests.get(release_page, headers=HEADERS, timeout=TIMEOUT)
-    response.raise_for_status()
-    links = sorted(set(re.findall(rf'href="([^"]*/{cube}_[^"/]*\.xlsx)"', response.text)))
+    """Return the URL of a data cube workbook (e.g. "34070DO004") linked from an ABS latest-release page.
+
+    The page is read every run; the cached copy is used if the ABS cannot be reached.
+    """
+    cube_link = re.compile(rf'href="([^"]*/{cube}_[^"/]*\.xlsx)"')
+    page = get_recent(release_page, None, "abs", timedelta(0), TIMEOUT, headers=HEADERS, must_match=cube_link)
+    links = sorted(set(cube_link.findall(page.decode("utf-8", errors="replace"))))
     if len(links) != 1:
         raise ValueError(f"ABS {cube}: expected one workbook link at {release_page}, found {links}")
     link = links[0]
@@ -99,7 +101,10 @@ def latest_data_cube_url(release_page: str, cube: str) -> str:
 
 
 def get_data_cube(url: str) -> bytes:
-    """Return an ABS data cube workbook (not a time-series table, so not readabs), cached on disk."""
+    """Return an ABS data cube workbook (not a time-series table, so not readabs), cached on disk.
+
+    The cached copy is used if the ABS cannot be reached.
+    """
     return get_file(url, prefix="abs")
 
 
@@ -107,9 +112,11 @@ def release_workbook(page: str, *, frozen: bool) -> bytes:
     """Return the one Excel workbook linked from an ABS release page, current site or AUSSTATS archive.
 
     frozen: a past release, whose page and workbook never change, so both are cached for good.
-    Otherwise the page is read every run and the workbook kept until the ABS reports a newer one.
+    Otherwise the page is read every run and the workbook kept until the ABS reports a newer one;
+    the cached copies are used if the ABS cannot be reached.
     """
-    html = get_recent(page, None, "abs", None if frozen else timedelta(0), headers=HEADERS)
+    max_age = None if frozen else timedelta(0)
+    html = get_recent(page, None, "abs", max_age, headers=HEADERS, must_match=WORKBOOK_LINK)
     links = sorted({unescape(link) for link in WORKBOOK_LINK.findall(html.decode("utf-8", errors="replace"))})
     if len(links) != 1:
         raise ValueError(f"ABS: expected one workbook link at {page}, found {links}")

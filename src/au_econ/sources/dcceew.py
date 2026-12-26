@@ -8,16 +8,21 @@ year's is also tried.
 Greenhouse gas inventory: each quarter's update has its own page, named for the quarter.
 The department's list of updates can lag a release, so the pages are tried directly,
 newest quarter first, and the one workbook each links to is downloaded through http_cache.
+
+The pages are read every run, also through http_cache. A page that cannot be had, from the
+site or the cache, or has no workbook link, is usually one not yet published: it is
+skipped, saying so.
 """
 
 import io
 import re
+from datetime import timedelta
 from urllib.parse import unquote
 
 import pandas as pd
 import requests
 
-from au_econ.sources.http_cache import get_file
+from au_econ.sources.http_cache import HttpError, get_file, get_recent
 
 BASE_URL = "https://www.energy.gov.au"
 PAGE_TEMPLATE = BASE_URL + "/publications/australian-petroleum-statistics-{year}"
@@ -37,7 +42,6 @@ MONTHS = (
     "december",
 )
 TIMEOUT = 60  # seconds
-OK = 200
 MISSING = "n.a."
 
 INVENTORY_SITE = "https://www.dcceew.gov.au"
@@ -71,10 +75,13 @@ def get_workbook() -> bytes:
     # the most recent data-extract workbook: this year's page, else last year's
     year = pd.Timestamp.today().year
     for try_year in (year, year - 1):
-        page = requests.get(PAGE_TEMPLATE.format(year=try_year), timeout=TIMEOUT)
-        if page.status_code != OK:
+        try:
+            url = PAGE_TEMPLATE.format(year=try_year)
+            page = get_recent(url, None, "dcceew", timedelta(0), TIMEOUT, must_match=WORKBOOK_LINK)
+        except (requests.RequestException, HttpError) as error:
+            print(f"Petroleum statistics {try_year} skipped: {error}")
             continue
-        links = WORKBOOK_LINK.findall(page.text)
+        links = WORKBOOK_LINK.findall(page.decode("utf-8", errors="replace"))
         for link in links:
             if _release_month(link) == (0, 0):  # file names are hand-made: a new pattern would be skipped
                 print(f"WARNING: cannot date petroleum workbook {_file_name(link)}; newer data may be missed")
@@ -111,10 +118,13 @@ def get_inventory_workbook() -> tuple[bytes, pd.Period]:
         month = quarter.end_time.month
         names = [MONTHS[month - 1]] + (["sept"] if month == SEPTEMBER else [])
         for slug in (f"{name}-{quarter.year}" for name in names):
-            page = requests.get(INVENTORY_PAGE.format(slug), timeout=TIMEOUT)
-            if page.status_code != OK:
+            try:
+                url = INVENTORY_PAGE.format(slug)
+                page = get_recent(url, None, "dcceew", timedelta(0), TIMEOUT, must_match=WORKBOOK_LINK)
+            except (requests.RequestException, HttpError) as error:
+                print(f"Greenhouse gas inventory {slug} skipped: {error}")
                 continue
-            links = sorted(set(WORKBOOK_LINK.findall(page.text)))
+            links = sorted(set(WORKBOOK_LINK.findall(page.decode("utf-8", errors="replace"))))
             if len(links) != 1:
                 raise ValueError(f"Greenhouse gas inventory {slug}: expected one workbook link, found {links}")
             url = links[0] if links[0].startswith("http") else INVENTORY_SITE + links[0]

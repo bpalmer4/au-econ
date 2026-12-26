@@ -3,18 +3,20 @@
 Workbook links carry a random media token, so each is found by its file name on its
 publication page, then downloaded through http_cache. The current workbook's name gives
 its publication date, so each release is a new file. The 2022 workbooks hold the history
-before the current series; they no longer change, so they are cached for good. When a
-page cannot be reached, the newest cached copy of the workbook is used, with a warning.
+before the current series; they no longer change, so they are cached for good. The pages
+are read every run. When a page cannot be reached, its cached copy is used, or with none,
+the newest cached copy of the workbook, with a warning.
 """
 
 import re
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pandas as pd
 import requests
 
 from au_econ import paths
-from au_econ.sources.http_cache import BROWSER_HEADERS, get_file, get_recent
+from au_econ.sources.http_cache import BROWSER_HEADERS, HttpError, get_file, get_recent
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -59,11 +61,9 @@ def _newest_cached(name_start: str, error: Exception) -> bytes:
 
 def _workbook_url(page: str, name_start: str) -> str:
     """Return the one workbook link on page whose file name starts name_start."""
-    response = requests.get(page, headers=BROWSER_HEADERS, timeout=TIMEOUT)
-    response.raise_for_status()
-    links = sorted(
-        {link for link in LINK.findall(response.text) if link.rsplit("/", 1)[-1].startswith(name_start)}
-    )
+    content = get_recent(page, None, PREFIX, timedelta(0), TIMEOUT, headers=BROWSER_HEADERS, must_match=LINK)
+    html = content.decode("utf-8", errors="replace")
+    links = sorted({link for link in LINK.findall(html) if link.rsplit("/", 1)[-1].startswith(name_start)})
     if len(links) != 1:
         raise ValueError(f"ASIC {page}: expected one {name_start} workbook link, found {links}")
     link = links[0]
@@ -76,7 +76,7 @@ def get_current_workbook() -> bytes:
     """Return the latest series 1 and series 2 workbook."""
     try:
         url = _workbook_url(CURRENT_PAGE, CURRENT_STEM)
-    except (requests.RequestException, ValueError) as error:
+    except (requests.RequestException, HttpError, ValueError) as error:
         return _newest_cached(CURRENT_STEM, error)
     print(f"ASIC insolvency workbook: {url.rsplit('/', 1)[-1]}")
     return get_file(url, prefix=PREFIX, timeout=TIMEOUT, headers=BROWSER_HEADERS, fallback=True)
@@ -86,6 +86,6 @@ def get_history_workbook(name: str) -> bytes:
     """Return one of the 2022 history workbooks (HISTORY_SERIES_1 or HISTORY_SERIES_1A)."""
     try:
         url = _workbook_url(HISTORY_PAGE, name)
-    except (requests.RequestException, ValueError) as error:
+    except (requests.RequestException, HttpError, ValueError) as error:
         return _newest_cached(name, error)
     return get_recent(url, None, PREFIX, None, TIMEOUT, headers=BROWSER_HEADERS)

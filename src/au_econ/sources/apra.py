@@ -1,8 +1,8 @@
 """APRA: quarterly authorised deposit-taking institution (ADI) statistics workbooks, from apra.gov.au.
 
 Each quarter's workbook has a new file name, so it is found by its file name on the
-statistics page, then downloaded through http_cache (the cached copy is used if the
-download fails). If the page itself cannot be reached, the fetch fails.
+statistics page, which is read every run, then downloaded. Both go through http_cache,
+so the cached copies are used if APRA cannot be reached.
 
 APRA sheets put series labels in column A and quarter-end dates across one row. A label
 with no data is a section heading, and a blank row ends the section; read_sheet keys each
@@ -11,13 +11,12 @@ series by (section, label), because labels such as "Non-performing" repeat in a 
 
 import io
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import unquote
 
 import pandas as pd
-import requests
 
-from au_econ.sources.http_cache import BROWSER_HEADERS, get_file
+from au_econ.sources.http_cache import BROWSER_HEADERS, get_file, get_recent
 
 PREFIX = "apra"
 TIMEOUT = 60  # seconds
@@ -31,10 +30,12 @@ LINK = re.compile(r'href="(/system/files/[^"]+\.xlsx)"')
 
 def _workbook_url(name_start: str) -> str:
     """Return the one workbook link on the statistics page whose file name starts name_start."""
-    response = requests.get(STATISTICS_PAGE, headers=BROWSER_HEADERS, timeout=TIMEOUT)
-    response.raise_for_status()
+    page = get_recent(
+        STATISTICS_PAGE, None, PREFIX, timedelta(0), TIMEOUT, headers=BROWSER_HEADERS, must_match=LINK
+    )
+    html = page.decode("utf-8", errors="replace")
     links = sorted(
-        {link for link in LINK.findall(response.text) if unquote(link.rsplit("/", 1)[-1]).startswith(name_start)}
+        {link for link in LINK.findall(html) if unquote(link.rsplit("/", 1)[-1]).startswith(name_start)}
     )
     if len(links) != 1:
         raise ValueError(f"APRA {STATISTICS_PAGE}: expected one {name_start!r} workbook link, found {links}")

@@ -73,6 +73,7 @@ ADJUSTMENTS = {
     "New Zealand": (3.00, pd.Period("2026-12-10", freq="D")),  # RBNZ decision 9 Dec 2026
     "Canada": (2.75, pd.Period("2026-12-10", freq="D")),  # Bank of Canada decision 9 Dec 2026
     "United States": (4.125, pd.Period("2026-12-10", freq="D")),  # Fed decision 9 Dec 2026, midpoint of 4.00-4.25
+    "Euro Area": (2.75, pd.Period("2026-12-23", freq="D")),  # ECB decision 17 Dec 2026, deposit facility rate
 }
 
 COMPARABLE = ["Australia", "Canada", "Euro Area", "New Zealand", "United Kingdom", "United States"]
@@ -117,7 +118,7 @@ LONG_HISTORY_START = pd.Period("1980-01", freq="M")
 class PolicyRates:
     """Policy rates (per cent): daily since DAILY_START, adjusted for lags; monthly since MONTHLY_START.
 
-    adjusted lists the adjustments applied to the daily rates, e.g. "Australia 4.60 from 30 Sep 2026".
+    adjusted lists the adjustments applied to the daily rates, e.g. "Australia 4.60 from 30 Sep".
     """
 
     daily: pd.DataFrame
@@ -189,7 +190,7 @@ def _adjusted(
             frame.loc[day, country] = rate
             frame.loc[frame.index > day, country] = np.nan
             frame[country] = frame[country].ffill()
-        applied.append(f"{country} {rate:.2f} from {day.day} {day.strftime('%b %Y')}")
+        applied.append(f"{country} {rate:.2f} from {day.day} {day.strftime('%b')}")
     return frame, tuple(applied)
 
 

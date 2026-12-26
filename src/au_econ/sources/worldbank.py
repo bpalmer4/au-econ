@@ -1,7 +1,7 @@
 """World Bank: Commodity Markets ("Pink Sheet") monthly prices, and World Development Indicators.
 
 Pink Sheet: the workbook's URL changes with each monthly release, so the current link is
-read off the Commodity Markets page; the download goes through http_cache.
+read off the Commodity Markets page every run; page and workbook go through http_cache.
 
 Indicators: the JSON API, cached for RECENT_MAX_AGE by file age. Its Last-Modified is the
 time of the response, not of the data.
@@ -10,10 +10,10 @@ time of the response, not of the data.
 import io
 import json
 import re
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pandas as pd
-import requests
 
 from au_econ.sources.http_cache import RECENT_MAX_AGE, get_file, get_recent
 
@@ -36,9 +36,8 @@ RESPONSE_PARTS = 2  # a data page is [page metadata, rows]
 def get_commodity_prices() -> tuple[pd.DataFrame, pd.Series]:
     """Return monthly prices (one column per commodity label) and each commodity's units (US$ ...)."""
     # the current monthly workbook link on the Commodity Markets page
-    response = requests.get(LANDING_PAGE, headers=HEADERS, timeout=TIMEOUT)
-    response.raise_for_status()
-    match = LINK.search(response.text)
+    page = get_recent(LANDING_PAGE, None, "worldbank", timedelta(0), TIMEOUT, headers=HEADERS, must_match=LINK)
+    match = LINK.search(page.decode("utf-8", errors="replace"))
     if match is None:
         raise ValueError(f"Could not find CMO-Historical-Data-Monthly.xlsx URL on {LANDING_PAGE}")
     url = match.group(0)

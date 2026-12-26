@@ -1,15 +1,17 @@
 """Department of Home Affairs: temporary visa holders in Australia (BP0019), via data.gov.au.
 
 Each quarterly release is a new workbook, found through the data.gov.au catalogue (CKAN)
-API; the download goes through http_cache.
+API, which is read every run; catalogue entry and workbook go through http_cache.
 """
 
 import io
+import json
+import re
+from datetime import timedelta
 
 import pandas as pd
-import requests
 
-from au_econ.sources.http_cache import get_file
+from au_econ.sources.http_cache import get_file, get_recent
 
 PACKAGE_URL = "https://data.gov.au/data/api/3/action/package_show"
 PACKAGE_ID = "temporary-entrants-visa-holders"
@@ -28,9 +30,16 @@ def get_visa_stock() -> tuple[pd.DataFrame, pd.Timestamp]:
     it is shown in its quarter, and its actual date is returned for footers.
     """
     # the current BP0019 workbook in the data.gov.au catalogue
-    response = requests.get(PACKAGE_URL, params={"id": PACKAGE_ID}, headers=HEADERS, timeout=TIMEOUT)
-    response.raise_for_status()
-    for resource in response.json()["result"]["resources"]:
+    entry = get_recent(
+        PACKAGE_URL,
+        {"id": PACKAGE_ID},
+        "homeaffairs",
+        timedelta(0),
+        TIMEOUT,
+        headers=HEADERS,
+        must_match=re.compile(RESOURCE_MARK, re.IGNORECASE),
+    )
+    for resource in json.loads(entry)["result"]["resources"]:
         if resource.get("format", "").upper() == "XLSX" and RESOURCE_MARK in resource.get("url", "").lower():
             url = str(resource["url"])
             break
