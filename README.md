@@ -73,6 +73,11 @@ footer says nothing. Splits Yahoo records inside the chart's
 window are marked with dotted vertical lines, labelled with the ratio in the legend;
 demergers are not recorded, so they are not marked.
 
+Yahoo's continuous futures (`=F` tickers) can sit on contracts that hardly trade. Where more
+than a quarter of the charted days are under 1,000 contracts (silver, `SI=F`), the daily chart
+is a line of the closes instead of candles, and the footer says so. A dated contract
+(`SIH27.CMX`) is always drawn as candles.
+
 The moving averages and MACD are calculated from history fetched before the chart starts,
 so they are settled at its first bar; where Yahoo keeps no such history (its short intraday
 limits), the tool says so and they start part-way in. Their charts save as `...-ma.png`,

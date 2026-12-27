@@ -2,7 +2,8 @@
 
 Each bar is a red or green candle (open, high, low, close); closed hours, weekends and holidays
 take no space, and a light grey line marks each session boundary. Dates and times
-are the exchange's local ones, named in the footer.
+are the exchange's local ones, named in the footer. A daily chart of a thinly traded continuous
+future (SI=F) is a line of the closes, as its opens, highs and lows rest on a few deals.
 
 Usage: uv run tools/quote.py [ticker] [market] [period] [interval] [--raw] [--ma[=N,N...]] [--macd]
   ticker    Yahoo symbol, default NVDA; one already carrying a suffix (BHP.AX, AUDUSD=X), or an
@@ -25,6 +26,7 @@ Usage: uv run tools/quote.py [ticker] [market] [period] [interval] [--raw] [--ma
 The chart is saved to CHARTS/quote/.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -54,6 +56,21 @@ UP_COLOR, DOWN_COLOR = "#2ca02c", "#d62728"  # the candles' green and red, for t
 BASIS = {True: "Adjusted for dividends.", False: "Not adjusted for dividends."}  # by adjusted
 INDEX_TYPE, INDEX_UNIT = "INDEX", "Index points"  # Yahoo quoteType of an index, and its y-axis unit
 EQUITY_TYPE = "EQUITY"  # Yahoo quoteType of a company's shares
+# a continuous futures series (GC=F) runs through successive front-month contracts, but Yahoo names
+# it for the current one: "Gold Feb 27", or cut short, "Chicago SRW Wheat Futures,Mar-2"
+CONTINUOUS_FUTURE_SUFFIX = "=F"
+CONTRACT_MONTH = re.compile(r"( Futures)?[ ,](Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ -]\d{1,2}$")
+FRONT_MONTH = " futures: front month"  # replaces the contract month in the title
+UNNAMED_FUTURES = {  # continuous futures Yahoo gives no name or currency for: (name, currency)
+    "SGB=F": ("Singapore gasoil", "USD"),  # per barrel
+    "N1B=F": ("Singapore mogas", "USD"),  # per barrel
+}
+# some continuous series (silver, copper) sit on contracts that hardly trade, so a day's open, high
+# and low rest on a few deals: where more than THIN_SHARE of the charted days are under THIN_VOLUME
+# contracts, the daily chart is a line of the closes
+THIN_VOLUME = 1000
+THIN_SHARE = 0.25
+THIN_NOTE = " Thinly traded: closes only."
 # some indexes (the ASX's and the FTSE 100, not the US ones) have their first value each day struck
 # before their stocks trade, so Yahoo's daily (and so weekly) open is usually the prior close, and
 # the high/low reach to it; intraday bars start later. The charted bars show which: the note is
@@ -153,13 +170,21 @@ except ValueError:
 # "Offer price" line. Separately, Yahoo
 # sometimes omits bars altogether (no ASX bars 10:57-11:13 on 23 Nov 2026, every ticker, no
 # reported outage); a session-boundary line marks each such gap.
-ohlc = bars.loc[~leading_placeholders(bars), OHLC]  # with the warm-up history, for the indicators
-offer = offer_price(bars)
+# A continuous future has no offer price: its flat zero-volume bars are closes on days without trades
+continuous_future = symbol.endswith(CONTINUOUS_FUTURE_SUFFIX)
+traded = bars if continuous_future else bars[~leading_placeholders(bars)]
+ohlc = traded[OHLC]  # with the warm-up history, for the indicators
+offer = None if continuous_future else offer_price(bars)
 
 info = yahoo.get_info(symbol)
 long_name, short_name = info.get("longName"), info.get("shortName")
 name = long_name if isinstance(long_name, str) else short_name if isinstance(short_name, str) else symbol
+if continuous_future:
+    name = CONTRACT_MONTH.sub(FRONT_MONTH, name)
 currency = info.get("currency")
+if symbol in UNNAMED_FUTURES:
+    future, currency = UNNAMED_FUTURES[symbol]
+    name = future + FRONT_MONTH
 unit = INDEX_UNIT if info.get("quoteType") == INDEX_TYPE else currency  # an index is in points, not money
 level = "index" if info.get("quoteType") == INDEX_TYPE else "price"  # what the MACD is a percentage of
 times = ohlc.index
@@ -183,6 +208,10 @@ local = local_all[in_chart]
 close = ohlc["Close"][in_chart]
 if close.empty:
     sys.exit(f"Yahoo Finance has no traded {interval} prices for {symbol} over {period}")
+thin = traded["Volume"][in_chart] < THIN_VOLUME
+closes_only = continuous_future and interval == "1d" and float(thin.mean()) > THIN_SHARE
+if closes_only:
+    print(f"{symbol}: {thin.sum()} of {len(thin)} days under {THIN_VOLUME:,} contracts, so closes only")
 splits = yahoo.get_splits(symbol)
 splits = splits[(splits.index > local[0]) & (splits.index <= local[-1])]  # splits inside the chart
 split_line = {"color": "grey", "linestyle": ":", "linewidth": REFERENCE_LINE_WIDTH}
@@ -217,7 +246,9 @@ clock = f"{zone}. "
 open_gap = float((ohlc["Open"][in_chart] / close.shift() - 1).abs().median())  # NaN, so no note, with one bar
 opens_at_close = info.get("quoteType") == INDEX_TYPE and interval not in INTRADAY and open_gap < SAME_PRICE
 index_open = INDEX_OPEN_NOTE if opens_at_close else ""
-lfooter = f"{INTERVAL_WORDS.get(interval, interval + ' bars')}. {clock}{basis}{change}{index_open}"
+thin_note = THIN_NOTE if closes_only else ""
+bar_words = "Daily" if closes_only else INTERVAL_WORDS.get(interval, interval + " bars")
+lfooter = f"{bar_words}. {clock}{basis}{change}{index_open}{thin_note}"
 # --- indicators from the full history, then the charted rows; the moving averages are
 # recalibrated with the prices they overlay, the MACD (already a percentage) is not
 indicators = pd.DataFrame(index=ohlc.index)
@@ -284,12 +315,14 @@ finalise["axvline"] = [
     for date, label in zip(splits.index, split_labels, strict=True)
 ]
 mg.set_chart_dir(str(CHART_DIR))
-if macd_wanted:  # candles over a MACD panel on the same bars
+axes = None
+if macd_wanted:  # prices over a MACD panel on the same dates
     _fig, (axes, panel) = plt.subplots(2, 1, sharex=True, gridspec_kw={"height_ratios": PANEL_HEIGHTS})
-    mg.ohlc_plot(ohlc, ax=axes)
+if closes_only:  # with any moving averages in the same call, so that each line gets its own colour
+    axes = mg.line_plot(pd.concat([ohlc["Close"], indicators[ma_columns]], axis=1), ax=axes, annotate=False)
 else:
-    axes = mg.ohlc_plot(ohlc)
-if windows:
+    axes = mg.ohlc_plot(ohlc, ax=axes)
+if windows and not closes_only:
     mg.line_plot(
         indicators[ma_columns],
         ax=axes,
@@ -313,7 +346,8 @@ else:
     }
     finalise["axes_only"] = True  # the candle panel: no figure-level work, no saving
     mg.finalise_plot(axes, **finalise)
-    mg.share_bars(panel, axes)
+    if not closes_only:  # a line chart is on calendar dates, which the panel's plots use by default
+        mg.share_bars(panel, axes)
     histogram = indicators["Histogram"]
     mg.bar_plot(histogram, ax=panel, color=[UP_COLOR if v >= 0 else DOWN_COLOR for v in histogram], annotate=False)
     mg.line_plot(indicators[["MACD", "Signal"]], ax=panel, annotate=False, width=LINE_WIDTH)
