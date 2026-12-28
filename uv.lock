@@ -957,11 +957,11 @@ wheels = [
 
 [[package]]
 name = "peewee"
-version = "4.5.4"
+version = "4.5.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/aa/ab/958d74a7d81423b2ff245bb282435464704681d1c747352b1574b35ec4de/peewee-4.5.4.tar.gz", hash = "sha256:253ecdbb820bf1c5627d93310046c0664c7cd71c28b663059d9017287a329e46", size = 829410, upload-time = "2026-12-22T15:24:21.903Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/08/59/db244b430e4aa2e8a10ec69955089a8d62eb2a34dd272f622f6901c8fcce/peewee-4.5.5.tar.gz", hash = "sha256:87e5b50d73371ce4da89a80828b65ec062292ca7336eb3d44f93d3127c739535", size = 832571, upload-time = "2026-12-27T00:02:49.77Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1d/6f/d28cb32e86c75c89ee18cab76178d7ee32ef276ff298a4555eed8713d5ec/peewee-4.5.4-py3-none-any.whl", hash = "sha256:813a5241a495cdc6fbd55b169d381491cd0062cdc82ccda05a9d8f51f69607d0", size = 199385, upload-time = "2026-12-22T15:24:20.894Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/1b/6f6b1726d55b1a431c1110f1ac80f04e58e990bf68d80bad090f40d0f487/peewee-4.5.5-py3-none-any.whl", hash = "sha256:d6afbc403a1eef3255aa84ce048758287585f0a167735ba8de381ee7a67f17ff", size = 202812, upload-time = "2026-12-27T00:02:48.499Z" },
 ]
 
 [[package]]
@@ -1126,11 +1126,11 @@ wheels = [
 
 [[package]]
 name = "python-dotenv"
-version = "1.2.4"
+version = "1.2.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/74/26/2fbeedb218a787a5eea551c7532cac4e009f83d689dd2faa0d0353473f86/python_dotenv-1.2.4.tar.gz", hash = "sha256:f0d53e69935a851c0dcc78f3ab7aaccd8cabef0b92382b576b824212902873c0", size = 60824, upload-time = "2026-10-01T05:36:10Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/82/6c/4ad2b1fd498588b670e69dede1e18e9e12674789105b7bf0e373abbd06f2/python_dotenv-1.2.5.tar.gz", hash = "sha256:1167a9181eac99aaee333b23145ef2c9c4f616bb079738aa7f4ccd2bbcaac245", size = 73214, upload-time = "2026-12-26T03:55:13.294Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/60/d1/38f3a3405989a89ac18390803e70c6ad7c7760da4f9b83cbeca0c44a0c72/python_dotenv-1.2.4-py3-none-any.whl", hash = "sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc", size = 23266, upload-time = "2026-10-01T05:36:08.633Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/a4/fcf237989bf55cbec89815d0520bc804748ff216537b905b8bc1efa902b6/python_dotenv-1.2.5-py3-none-any.whl", hash = "sha256:073c49d7fb901a4825ab4a42bb8c4b18e1a13b7b920344888a6f40dc1f9ae300", size = 25450, upload-time = "2026-12-26T03:55:11.797Z" },
 ]
 
 [[package]]
@@ -1429,11 +1429,11 @@ wheels = [
 
 [[package]]
 name = "types-defusedxml"
-version = "0.7.0.20260504"
+version = "0.7.0.20261226"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/da/d2/4553c8fa9cdebfe1e84b950cf790a4d2376a97fa016e43f7c65323fa6c7d/types_defusedxml-0.7.0.20260504.tar.gz", hash = "sha256:2ab2828a3f97111ba1c16cee273ad4124a831fc9198c41bf8368ff6ea48ad300", size = 10729, upload-time = "2026-05-04T05:22:50.192Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f7/70/dea86568d791e79932e42799539a154dfc8863b186c9d76146c5943696a8/types_defusedxml-0.7.0.20261226.tar.gz", hash = "sha256:c383af62864f9d1e54855cf7ed6257df639d756e00e3732202ea492e505cec5a", size = 11006, upload-time = "2026-12-26T07:56:23.468Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bf/2d/8a4b5ba1d732b8bc691f0efbb1c6f77cb5f6f473b2afe181d83d910773c5/types_defusedxml-0.7.0.20260504-py3-none-any.whl", hash = "sha256:a959e3a0a43b93e464bd625d91ec9193a2703ddc10443bdd627792485fae0b10", size = 13467, upload-time = "2026-05-04T05:22:49.319Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/63/a3c3533f664aa1440a6a68fa844b8026948f4719ee395476dd040db2cf39/types_defusedxml-0.7.0.20261226-py3-none-any.whl", hash = "sha256:c08b7a1da8ba7ad404b78dfbd70a13cf110d8a28341f03423573d61d238bff43", size = 13583, upload-time = "2026-12-26T07:56:22.743Z" },
 ]
 
 [[package]]
