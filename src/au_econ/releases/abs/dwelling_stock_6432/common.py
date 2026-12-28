@@ -157,7 +157,7 @@ def census_retention(completions: pd.Series) -> Callable[[pd.Period], float | No
         start = pd.Period(f"{first}Q3", freq="Q-DEC")  # completions in (June first, June last]
         end = pd.Period(f"{last}Q2", freq="Q-DEC")
         window = completions[(completions.index >= start) & (completions.index <= end)]
-        return (census_total[last] - census_total[first]) / window.sum()
+        return (census_total[last] - census_total[first]) / float(window.sum())
 
     retention = {(a, b): window_retention(a, b) for a, b in pairwise(census_years)}
     r_post = retention[POST_2011_WINDOW]

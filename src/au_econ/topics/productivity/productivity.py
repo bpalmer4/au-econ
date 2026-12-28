@@ -225,7 +225,7 @@ def mfp(data: ProductivityData) -> None:
         "lfooter": f"{lfooter}{data_to(level)}",
         "pre_tag": "mfp-",
     }
-    mfp_titled = common | {"lfooter": f"{lfooter}{MFP_NOTE}{data_to(level)}"}
+    mfp_titled: dict[str, Any] = common | {"lfooter": f"{lfooter}{MFP_NOTE}{data_to(level)}"}
     line_plot_finalise(
         pd.DataFrame(
             {"MFP (Solow Residual)": level, "HP Filter Trend": level_hp, "13-term Henderson MA": level_hma}

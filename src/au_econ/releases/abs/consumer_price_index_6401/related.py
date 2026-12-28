@@ -14,6 +14,7 @@ import mgplot as mg
 import numpy as np
 import pandas as pd
 import readabs as ra
+from matplotlib.ticker import FuncFormatter, MultipleLocator
 from readabs import metacol as mc
 from statsmodels.tsa.filters.hp_filter import hpfilter
 
@@ -191,6 +192,15 @@ HVT_LFOOTER = (
 )
 HVT_JUNCTION_LINE = {"color": "darkgrey", "linestyle": "--", "linewidth": 1}
 ENDPOINT_ROUNDING = 1  # decimal places in the endpoint labels of inflation rates
+
+# headline inflation split into the target, food and energy (a proxy for supply shocks), and the rest
+SUPPLY_HEADLINE, SUPPLY_CORE = "All groups CPI ;", "All groups CPI excluding food and energy ;"
+SUPPLY_FROM = pd.Period("1993Q1", freq="Q")  # the inflation-target era
+SUPPLY_STARTS = ((SUPPLY_FROM, "from-1993"), (quarterly_plot_times[1], "recent"))  # (plot from, file tag)
+SUPPLY_LFOOTER = (
+    f"{AUSTRALIA}Original series. Food and energy: headline less CPI excl. food and energy. "
+    "Other: the latter less 2.5. "
+)
 
 # Phillips curves
 PHILLIPS: dict[str, Request] = {
@@ -491,6 +501,45 @@ def headline_vs_trimmed(release: AbsRelease) -> None:
     )
 
 
+def supply_shocks(release: AbsRelease) -> None:
+    """Headline inflation's distance from target: food and energy (a supply proxy), and the rest.
+
+    The published quarterly rates run to the final quarterly CPI; later quarters are the annual
+    growth in quarterly averages of the monthly index. Bars and line are plotted as deviations
+    from the target, so they stack from it, with the axis labelled in inflation rates.
+    """
+    rates = {}
+    for did in (SUPPLY_HEADLINE, SUPPLY_CORE):
+        monthly = _load(release, (CPI, MONTHLY, did, "O", "Index Numbers", False, False))
+        averaged = ra.percent_change(ra.monthly_to_qtly(monthly.dropna(), f="mean"), QUARTERS_PER_YEAR).dropna()
+        published = _pair_quarterly(did).dropna()
+        rates[did], report = ra.splice([published, averaged], rebase=False)
+        print(f"{did} published quarterly rates over rates from the monthly index:\n{report.to_string()}")
+        print(pd.DataFrame({"published": published, "from monthly": averaged}).dropna().to_string())
+    headline, core = rates[SUPPLY_HEADLINE], rates[SUPPLY_CORE]
+    parts = pd.DataFrame({"Food and energy (supply proxy)": headline - core, "Other": core - TARGET_LINE})
+    parts = parts[parts.index >= SUPPLY_FROM]
+    if parts.empty or parts.isna().any(axis=None):
+        raise ValueError("Headline and excluding food and energy inflation are empty or have gaps")
+    deviation = parts.sum(axis=1).rename("Headline inflation")
+
+    for plot_from, tag in SUPPLY_STARTS:
+        ax = mg.bar_plot(parts, stacked=True, plot_from=plot_from)
+        mg.line_plot(deviation, ax=ax, plot_from=plot_from, color="black")
+        ax.yaxis.set_major_locator(MultipleLocator(1, offset=-TARGET_LINE))  # whole inflation rates
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _position: f"{value + TARGET_LINE:.0f}"))
+        mg.finalise_plot(
+            ax,
+            title="Headline CPI Inflation: Target, Food and Energy, and Other",
+            tag=tag,
+            ylabel="CPI (annual % change)",
+            axhline={"y": 0, "color": "darkred", "linewidth": 0.75, "label": f"{TARGET_LINE}% target"},
+            legend={"loc": "best", "fontsize": "x-small"},
+            lfooter=f"{SUPPLY_LFOOTER}{data_to(parts)}",
+            rfooter=f"ABS: {CPI}",
+        )
+
+
 def phillips_curves(release: AbsRelease) -> None:
     """Phillips curves since 2021 for trimmed mean and household deflator inflation; stylised curves by period."""
     data = {label: _load(release, request) for label, request in PHILLIPS.items()}
@@ -769,6 +818,7 @@ CHARTS = (
     (goods_services, ()),
     (tradeables, ()),
     (headline_vs_trimmed, ()),
+    (supply_shocks, ()),
     (phillips_curves, ()),
     (nominal_gdp, ()),
     (misery_index, ()),

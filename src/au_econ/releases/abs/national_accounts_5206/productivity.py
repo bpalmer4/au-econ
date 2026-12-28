@@ -147,6 +147,9 @@ def mfp(release: AbsRelease) -> None:
         "lfooter": f"{lfooter}{data_to(level)}",
         "pre_tag": "mfp-",
     }
+    growth_common: dict[str, Any] = common | {
+        "lfooter": f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}Solow residual. {MFP_NOTE}{data_to(growth)}"
+    }
     trends: dict[str, Any] = {"width": [1, 2, 2], "annotate": [False, False, True], "legend": LEGEND}
     with chart_subdir(SUBDIR):
         line_plot_finalise(
@@ -175,7 +178,7 @@ def mfp(release: AbsRelease) -> None:
             y0=True,
             tag="growth",
             **trends,
-            **(common | {"lfooter": f"{AUSTRALIA}{SA_NOTE}{CVM_NOTE}Solow residual. {MFP_NOTE}{data_to(growth)}"}),
+            **growth_common,
         )
         comparison = pd.DataFrame(
             {"Labour Productivity": _sa(release, KEY_AGGS, GDP_PER_HOUR_DID), "MFP (Solow Residual)": level}

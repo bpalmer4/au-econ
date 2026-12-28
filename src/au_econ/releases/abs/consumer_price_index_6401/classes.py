@@ -241,9 +241,9 @@ def expenditure_groups(release: AbsRelease) -> None:
         for span in (data.index[-1] - GROUP_SPAN_QUARTERS, PRE_COVID):
             valid = data.loc[span:].dropna(axis=1, how="all")
             start = max(span, valid.dropna(how="any").index[0])
-            rebased = valid.div(valid.loc[start]).mul(100)
+            since = valid[valid.index >= start]
             mg.line_plot_finalise(
-                rebased[rebased.index >= start],
+                since.div(since.iloc[0]).mul(100),
                 title=f"CPI Inflation by Groups (Index: {start}=100)",
                 ylabel="Index",
                 marker=list(GROUP_MARKERS),

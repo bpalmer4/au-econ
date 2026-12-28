@@ -209,7 +209,7 @@ def hourly_coe(release: AbsRelease) -> None:
         for did in HOURLY_COE_DIDS:
             row = _analytical_row(release, did)
             series = data[row[mc.id]].dropna()
-            common = footers | {"lfooter": f"{lfooter}{data_to(series)}"}
+            common: dict[str, Any] = footers | {"lfooter": f"{lfooter}{data_to(series)}"}
             title = did.replace(": Current prices ;", "").strip()
             multi_start(
                 series,
